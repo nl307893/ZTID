@@ -1,0 +1,7 @@
+Flask==3.1.1
+python-dotenv==1.1.0
+SQLAlchemy==2.1.8
+psycopg[binary]==3.2.9
+alembic==1.16.4
+PyJWT==2.10.1
+bcrypt==4.3.0
