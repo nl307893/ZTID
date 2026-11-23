@@ -35,6 +35,7 @@ export interface UserProfile {
   display_name: string;
   email: string;
   role: Role;
+  mfa_enabled: boolean;
 }
 
 export interface Ticket {

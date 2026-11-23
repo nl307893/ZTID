@@ -2,6 +2,8 @@ import os
 import unittest
 from uuid import uuid4
 
+import pyotp
+
 from sqlalchemy import text
 
 from app import create_app
@@ -76,3 +78,42 @@ class AuthEndpointTestCase(unittest.TestCase):
             json={"email": self.email, "password": "wrong-password"},
         )
         self.assertEqual(response.status_code, 401)
+
+    def test_totp_setup_confirm_and_login_challenge(self):
+        credentials = {"email": self.email, "password": "correct-password"}
+        response = self.client.post("/api/auth/register", json=credentials)
+        self.assertEqual(response.status_code, 201)
+        tokens = response.get_json()
+
+        response = self.client.post(
+            "/api/auth/mfa/totp/setup",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        setup = response.get_json()
+        code = pyotp.TOTP(setup["secret"]).now()
+
+        response = self.client.post(
+            "/api/auth/mfa/totp/confirm",
+            json={"code": code},
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        self.assertEqual(response.status_code, 200)
+        confirmed = response.get_json()
+        self.assertEqual(len(confirmed["recovery_codes"]), 10)
+
+        response = self.client.post("/api/auth/login", json=credentials)
+        self.assertEqual(response.status_code, 200)
+        challenge = response.get_json()
+        self.assertTrue(challenge["mfa_required"])
+
+        response = self.client.post(
+            "/api/auth/login/mfa",
+            json={
+                "challenge_id": challenge["challenge_id"],
+                "code": pyotp.TOTP(setup["secret"]).now(),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        mfa_tokens = response.get_json()
+        self.assertIn("access_token", mfa_tokens)

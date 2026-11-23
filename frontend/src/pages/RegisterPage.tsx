@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { apiErrorMessage } from "../api/client";
+import { apiErrorMessage, API_ORIGIN } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 
 export function RegisterPage() {
@@ -84,6 +84,9 @@ export function RegisterPage() {
         <button className="button" type="submit" disabled={pending}>
           {pending ? "Creating…" : "Create account"}
         </button>
+        <a className="button" href={`${API_ORIGIN}/api/auth/google/start`}>
+          Continue with Google
+        </a>
         <p className="muted">
           Already registered? <Link to="/login">Sign in</Link>
         </p>

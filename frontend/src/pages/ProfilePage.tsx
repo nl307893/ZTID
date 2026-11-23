@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { apiErrorMessage } from "../api/client";
 import { deleteAccount, updateEmail, updateName, updatePassword } from "../api/users";
 import { useAuth } from "../auth/AuthContext";
+import { confirmTotp, disableTotp, setupTotp } from "../api/auth";
 
 export function ProfilePage() {
   const { profile, setProfile, logout } = useAuth();
@@ -16,6 +17,11 @@ export function ProfilePage() {
   const [deletePassword, setDeletePassword] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [totpProvisioningUri, setTotpProvisioningUri] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
 
   if (!profile) return <p className="page-message">Loading profile…</p>;
 
@@ -74,6 +80,49 @@ export function ProfilePage() {
     }
   }
 
+  async function startTotp() {
+    setError("");
+    setMessage("");
+    try {
+      const result = await setupTotp();
+      setTotpProvisioningUri(result.provisioning_uri);
+      setMessage("Add this account to your authenticator app, then enter a code.");
+    } catch (submitError) {
+      setError(apiErrorMessage(submitError));
+    }
+  }
+
+  async function confirmTotpSetup(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      const result = await confirmTotp(totpCode);
+      setRecoveryCodes(result.recovery_codes);
+      setTotpProvisioningUri("");
+      setTotpCode("");
+      if (profile) setProfile({ ...profile, mfa_enabled: true });
+      setMessage("TOTP MFA enabled.");
+    } catch (submitError) {
+      setError(apiErrorMessage(submitError));
+    }
+  }
+
+  async function disableTotpMfa(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      await disableTotp(disablePassword || undefined, disableCode || undefined);
+      setDisablePassword("");
+      setDisableCode("");
+      if (profile) setProfile({ ...profile, mfa_enabled: false });
+      setMessage("TOTP MFA disabled.");
+    } catch (submitError) {
+      setError(apiErrorMessage(submitError));
+    }
+  }
+
   return (
     <main className="page stack">
       <h1>Profile</h1>
@@ -117,6 +166,65 @@ export function ProfilePage() {
         </label>
         <button className="button" type="submit">Change password</button>
       </form>
+
+      <section className="card stack">
+        <h2>Two-factor authentication</h2>
+        <p>{profile.mfa_enabled ? "TOTP MFA is enabled." : "TOTP MFA is optional and currently disabled."}</p>
+        {!profile.mfa_enabled && (
+          <>
+            <button className="button" type="button" onClick={startTotp}>
+              Set up authenticator app
+            </button>
+            {totpProvisioningUri && (
+              <form className="stack" onSubmit={confirmTotpSetup}>
+                <label>
+                  Provisioning URI
+                  <input value={totpProvisioningUri} readOnly />
+                </label>
+                <label>
+                  6-digit verification code
+                  <input
+                    value={totpCode}
+                    onChange={(event) => setTotpCode(event.target.value)}
+                    required
+                    autoComplete="one-time-code"
+                  />
+                </label>
+                <button className="button" type="submit">Confirm and enable MFA</button>
+              </form>
+            )}
+          </>
+        )}
+        {profile.mfa_enabled && (
+          <form className="stack" onSubmit={disableTotpMfa}>
+            <label>
+              Password
+              <input
+                type="password"
+                value={disablePassword}
+                onChange={(event) => setDisablePassword(event.target.value)}
+                autoComplete="current-password"
+              />
+            </label>
+            <label>
+              Or current TOTP code
+              <input
+                value={disableCode}
+                onChange={(event) => setDisableCode(event.target.value)}
+                autoComplete="one-time-code"
+              />
+            </label>
+            <button className="button" type="submit">Disable MFA</button>
+          </form>
+        )}
+        {recoveryCodes.length > 0 && (
+          <div>
+            <h3>Recovery codes</h3>
+            <p className="muted">Save these once. They will not be shown again.</p>
+            <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
+          </div>
+        )}
+      </section>
 
       <form className="card stack danger-card" onSubmit={removeAccount}>
         <h2>Delete account</h2>

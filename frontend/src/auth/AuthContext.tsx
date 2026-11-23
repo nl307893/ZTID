@@ -8,6 +8,7 @@ import {
 
 import * as authApi from "../api/auth";
 import type { RegisterInput } from "../api/auth";
+import type { MfaChallenge } from "../api/auth";
 import { AUTH_LOGOUT_EVENT } from "../api/client";
 import { getMe } from "../api/users";
 import type { AccessClaims, UserProfile } from "../types";
@@ -18,7 +19,9 @@ interface AuthState {
   ready: boolean;
   claims: AccessClaims | null;
   profile: UserProfile | null;
-  login: (email: string, password: string) => Promise<UserProfile>;
+  login: (email: string, password: string) => Promise<UserProfile | MfaChallenge>;
+  loginWithMfa: (challengeId: string, code: string) => Promise<UserProfile>;
+  exchangeGoogleCode: (code: string) => Promise<UserProfile | MfaChallenge>;
   register: (input: RegisterInput) => Promise<UserProfile>;
   logout: () => Promise<void>;
   setProfile: (profile: UserProfile) => void;
@@ -72,7 +75,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     claims,
     profile,
     async login(email, password) {
-      await authApi.login(email, password);
+      const result = await authApi.login(email, password);
+      if ("mfa_required" in result) {
+        return result;
+      }
+      return loadProfile();
+    },
+    async loginWithMfa(challengeId, code) {
+      await authApi.verifyMfa(challengeId, code);
+      return loadProfile();
+    },
+    async exchangeGoogleCode(code) {
+      const result = await authApi.exchangeGoogleCode(code);
+      if ("mfa_required" in result) return result;
       return loadProfile();
     },
     async register(input) {

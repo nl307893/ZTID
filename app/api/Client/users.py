@@ -86,7 +86,10 @@ def update_password():
     user = _current_user()
     if user is None:
         return jsonify(error="User not found"), 404
-    if not verify_password(current_password, user.password_hash):
+    if (
+        user.password_hash is None
+        or not verify_password(current_password, user.password_hash)
+    ):
         return jsonify(error="Invalid current password"), 400
 
     user.password_hash = hash_password(new_password)
@@ -105,7 +108,10 @@ def delete_account():
     user = _current_user()
     if user is None:
         return jsonify(error="User not found"), 404
-    if not verify_password(password, user.password_hash):
+    if (
+        user.password_hash is None
+        or not verify_password(password, user.password_hash)
+    ):
         return jsonify(error="Invalid password"), 400
 
     session = get_session()
@@ -146,4 +152,5 @@ def _serialize_user(user: User):
         display_name=user_display_name(user),
         email=user.email,
         role=user.role.value,
+        mfa_enabled=user.mfa_enabled,
     )

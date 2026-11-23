@@ -10,6 +10,7 @@ import { TicketListPage } from "./pages/client/TicketListPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { OAuthCallbackPage } from "./pages/OAuthCallbackPage";
 import { TechnicianTicketDetailPage } from "./pages/technician/TicketDetailPage";
 import { TechnicianTicketListPage } from "./pages/technician/TicketListPage";
 
@@ -35,6 +36,7 @@ export function App() {
       <Route element={<GuestOnly />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
       </Route>
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>

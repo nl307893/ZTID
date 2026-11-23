@@ -40,7 +40,18 @@ class User(Base):
         Uuid(as_uuid=True), primary_key=True, default=uuid4
     )
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(String(255))
+    mfa_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    google_subject: Mapped[str | None] = mapped_column(
+        String(255), unique=True
+    )
+    auth_provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="password"
+    )
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
     role: Mapped[UserRole] = mapped_column(
