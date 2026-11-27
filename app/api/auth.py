@@ -13,6 +13,7 @@ from app.auth.service import (
     create_access_token,
     create_refresh_token,
     hash_password,
+    needs_rehash,
     revoke_refresh_token,
     rotate_refresh_token,
     verify_password,
@@ -101,6 +102,9 @@ def login():
         or not verify_password(password, user.password_hash)
     ):
         return jsonify(error="Invalid credentials"), 401
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
+        get_session().commit()
     if user.mfa_enabled:
         return _mfa_challenge(user)
     return _tokens(user)
@@ -242,6 +246,9 @@ def totp_disable():
         authenticated = pyotp.TOTP(secret).verify(code.strip(), valid_window=1)
     if not authenticated:
         return jsonify(error="Password or TOTP code required"), 401
+
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
 
     user.mfa_enabled = False
     user.mfa_enabled_at = None

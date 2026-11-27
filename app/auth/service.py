@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.database import get_session
 from app.models import RefreshToken, User
-from .password import hash_password, verify_password
+from .password import hash_password, needs_rehash, verify_password
 
 
 def create_access_token(user_id: UUID, role: str) -> str:
