@@ -12,3 +12,4 @@ pyotp==2.12.2
 qrcode==8.2
 cryptography==50.0.2
 argon2-cffi==25.1.0
+requests>=2.32

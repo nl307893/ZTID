@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-
+import { QRCodeSVG } from "qrcode.react";
 import { apiErrorMessage } from "../api/client";
 import { deleteAccount, updateEmail, updateName, updatePassword } from "../api/users";
 import { useAuth } from "../auth/AuthContext";
@@ -177,20 +177,43 @@ export function ProfilePage() {
             </button>
             {totpProvisioningUri && (
               <form className="stack" onSubmit={confirmTotpSetup}>
-                <label>
-                  Provisioning URI
-                  <input value={totpProvisioningUri} readOnly />
-                </label>
-                <label>
-                  6-digit verification code
-                  <input
-                    value={totpCode}
-                    onChange={(event) => setTotpCode(event.target.value)}
-                    required
-                    autoComplete="one-time-code"
-                  />
-                </label>
-                <button className="button" type="submit">Confirm and enable MFA</button>
+                <div className="stack">
+                  <p>
+                    Scan this QR code using Google Authenticator,
+                    Microsoft Authenticator or another TOTP application.
+                  </p>
+
+                  <div className="totp-qr">
+                    <QRCodeSVG
+                      value={totpProvisioningUri}
+                      size={220}
+                      level="M"
+                    />
+                  </div>
+
+                  <label>
+                    6-digit verification code
+                    <input
+                      value={totpCode}
+                      onChange={(event) =>
+                        setTotpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
+                      required
+                      minLength={6}
+                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                    />
+                  </label>
+
+                  <button
+                    className="button"
+                    type="submit"
+                    disabled={totpCode.length !== 6}
+                  >
+                    Confirm and enable MFA
+                  </button>
+                </div>
               </form>
             )}
           </>
