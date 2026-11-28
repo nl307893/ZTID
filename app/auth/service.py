@@ -7,7 +7,7 @@ from uuid import UUID
 
 import jwt
 from flask import current_app
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.database import get_session
 from app.models import RefreshToken, User
@@ -91,3 +91,13 @@ def revoke_refresh_token(token: str) -> None:
     if refresh_token is not None:
         refresh_token.revoked_at = datetime.now(timezone.utc)
         session.commit()
+        
+def revoke_all_refresh_tokens(user_id) -> None:
+    get_session().execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+    )

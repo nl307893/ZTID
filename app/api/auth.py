@@ -4,10 +4,10 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from authlib.integrations.requests_client import OAuth2Session
-from flask import Blueprint, current_app, jsonify, request, redirect
+from flask import Blueprint, current_app, jsonify, redirect, request
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.service import (
@@ -16,6 +16,7 @@ from app.auth.service import (
     hash_password,
     needs_rehash,
     revoke_refresh_token,
+    revoke_all_refresh_tokens,
     rotate_refresh_token,
     verify_password,
 )
@@ -37,12 +38,26 @@ from app.models import (
     OAuthState,
     User,
     UserRole,
+    user,
 )
 import pyotp
 
 
 auth_bp = Blueprint("auth", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MIN_PASSWORD_LENGTH = 12
+
+@auth_bp.record_once
+def _validate_auth_config(state):
+    config = state.app.config
+    key = config.get("TOTP_ENCRYPTION_KEY")
+    if not key:
+        raise RuntimeError(
+            "TOTP_ENCRYPTION_KEY must be set (separate from SECRET_KEY)"
+        )
+    if key == config.get("SECRET_KEY"):
+        raise RuntimeError("TOTP_ENCRYPTION_KEY must differ from SECRET_KEY")
+    
 
 
 def _login_account_key() -> str:
@@ -149,6 +164,7 @@ def login_mfa():
             MfaChallenge.consumed_at.is_(None),
             MfaChallenge.expires_at > datetime.now(timezone.utc),
         )
+        .with_for_update()
     )
     if challenge is None:
         return jsonify(error="Invalid or expired MFA challenge"), 401
@@ -160,28 +176,21 @@ def login_mfa():
     challenge.attempts += 1
     user = session.get(User, challenge.user_id)
     valid = False
-    if user is not None and user.mfa_enabled and user.totp_secret_encrypted:
-        secret = decrypt_totp_secret(
-            user.totp_secret_encrypted,
-            _totp_encryption_key(),
-        )
-        valid = pyotp.TOTP(secret).verify(code.strip(), valid_window=1)
-    if not valid:
-        recovery = session.scalar(
-            select(MfaRecoveryCode).where(
-                MfaRecoveryCode.user_id == challenge.user_id,
-                MfaRecoveryCode.code_hash == hash_auth_value(code.strip()),
-                MfaRecoveryCode.used_at.is_(None),
+    used_recovery_code = False
+    if user is not None and user.mfa_enabled:
+        valid = _verify_totp(user, code)
+        if not valid:
+            used_recovery_code = _consume_recovery_code(
+                session, user.id, code
             )
-        )
-        if recovery is not None:
-            recovery.used_at = datetime.now(timezone.utc)
-            valid = True
+            valid = used_recovery_code
     if not valid:
         session.commit()
         return jsonify(error="Invalid MFA code"), 401
 
     challenge.consumed_at = datetime.now(timezone.utc)
+    if used_recovery_code:
+        revoke_all_refresh_tokens(user.id)
     session.commit()
     return _tokens(user)
 
@@ -192,6 +201,8 @@ def totp_setup():
     user = get_session().get(User, current_user_id())
     if user is None:
         return jsonify(error="User not found"), 404
+    if user.mfa_enabled is True:
+        return jsonify(error="MFA is already enabled"), 400
     secret = pyotp.random_base32()
     user.totp_secret_encrypted = encrypt_totp_secret(
         secret,
@@ -228,16 +239,15 @@ def totp_confirm():
 
     user.mfa_enabled = True
     user.mfa_enabled_at = datetime.now(timezone.utc)
-    for row in session.scalars(
-        select(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
-    ):
-        session.delete(row)
+    session.execute(
+        delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
+    )
     recovery_codes = generate_recovery_codes()
     for recovery_code in recovery_codes:
         session.add(
             MfaRecoveryCode(
                 user_id=user.id,
-                code_hash=hash_auth_value(recovery_code),
+                code_hash=hash_auth_value(normalize_recovery_code(recovery_code)),
             )
         )
     session.commit()
@@ -255,30 +265,29 @@ def totp_disable():
     if user is None:
         return jsonify(error="User not found"), 404
 
-    authenticated = (
-        isinstance(password, str)
-        and user.password_hash is not None
-        and verify_password(password, user.password_hash)
-    )
-    if not authenticated and isinstance(code, str) and user.totp_secret_encrypted:
-        secret = decrypt_totp_secret(
-            user.totp_secret_encrypted,
-            _totp_encryption_key(),
+    if user.password_hash is not None:
+        authenticated = isinstance(password, str) and verify_password(
+            password, user.password_hash
         )
-        authenticated = pyotp.TOTP(secret).verify(code.strip(), valid_window=1)
-    if not authenticated:
-        return jsonify(error="Password or TOTP code required"), 401
+        if authenticated and needs_rehash(user.password_hash):
+            user.password_hash = hash_password(password)
+    else:
+        authenticated = isinstance(code, str) and _verify_totp(user, code)
 
-    if needs_rehash(user.password_hash):
-        user.password_hash = hash_password(password)
+    if not authenticated:
+        return jsonify(
+            error="Password required"
+            if user.password_hash is not None
+            else "TOTP code required"
+        ), 401
 
     user.mfa_enabled = False
     user.mfa_enabled_at = None
     user.totp_secret_encrypted = None
-    for row in session.scalars(
-        select(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
-    ):
-        session.delete(row)
+    session.execute(
+        delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
+    )
+    revoke_all_refresh_tokens(user.id)
     session.commit()
     return "", 204
 
@@ -321,23 +330,23 @@ def google_start():
 
 @auth_bp.get("/google/callback")
 def google_callback():
-    from flask import current_app
-
     state = request.args.get("state")
     code = request.args.get("code")
     if not state or not code:
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=cancelled")
+        return _oauth_error("cancelled")
 
     session = get_session()
     oauth_state = session.scalar(
-        select(OAuthState).where(
+        select(OAuthState)
+        .where(
             OAuthState.state_hash == hash_auth_value(state),
             OAuthState.consumed_at.is_(None),
             OAuthState.expires_at > datetime.now(timezone.utc),
         )
+        .with_for_update()
     )
     if oauth_state is None:
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=invalid_state")
+        return _oauth_error("invalid_state")
 
     google = OAuth2Session(
         client_id=current_app.config["GOOGLE_CLIENT_ID"],
@@ -357,27 +366,27 @@ def google_callback():
     except Exception:
         oauth_state.consumed_at = datetime.now(timezone.utc)
         session.commit()
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=invalid_token")
+        return _oauth_error("invalid_token")
 
     nonce_hash = hash_auth_value(str(claims.get("nonce", "")))
     if nonce_hash != oauth_state.nonce_hash:
         oauth_state.consumed_at = datetime.now(timezone.utc)
         session.commit()
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=invalid_nonce")
+        return _oauth_error("invalid_nonce")
     if claims.get("email_verified") is not True:
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=email_not_verified")
+        return _oauth_error("email_not_verified")
 
     email = str(claims.get("email", "")).strip().lower()
     subject = str(claims.get("sub", ""))
     if not email or not subject:
-        return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=invalid_profile")
+        return _oauth_error("invalid_profile")
 
     user = session.scalar(select(User).where(User.google_subject == subject))
     if user is None:
         user = session.scalar(select(User).where(User.email == email))
     if user is not None:
         if user.role != UserRole.CLIENT:
-            return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error=client_only")
+            return _oauth_error("client_only")
         user.google_subject = subject
         user.auth_provider = "google" if user.auth_provider == "google" else "linked"
     else:
@@ -408,7 +417,6 @@ def google_callback():
         f"{current_app.config['FRONTEND_URL']}/oauth/callback?code={exchange_code}"
     )
 
-
 @auth_bp.post("/google/exchange")
 def google_exchange():
     data = request.get_json(silent=True) or {}
@@ -417,11 +425,13 @@ def google_exchange():
         return jsonify(error="code is required"), 400
     session = get_session()
     exchange = session.scalar(
-        select(OAuthExchange).where(
+        select(OAuthExchange)
+        .where(
             OAuthExchange.code_hash == hash_auth_value(code),
             OAuthExchange.consumed_at.is_(None),
             OAuthExchange.expires_at > datetime.now(timezone.utc),
         )
+        .with_for_update()
     )
     if exchange is None:
         return jsonify(error="Invalid or expired OAuth code"), 401
@@ -456,6 +466,47 @@ def logout():
     return "", 204
 
 
+def normalize_recovery_code(code: str) -> str:
+    return re.sub(r"[\s\-]", "", code).upper()
+
+
+def _clean_totp_code(code: str) -> str:
+    return re.sub(r"\s", "", code)
+
+
+def _verify_totp(user: User, code) -> bool:
+    if not isinstance(code, str) or not user.totp_secret_encrypted:
+        return False
+    secret = decrypt_totp_secret(
+        user.totp_secret_encrypted,
+        _totp_encryption_key(),
+    )
+    return pyotp.TOTP(secret).verify(_clean_totp_code(code), valid_window=1)
+
+
+def _consume_recovery_code(session, user_id, raw_code: str) -> bool:
+    candidates = {
+        hash_auth_value(normalize_recovery_code(raw_code)),
+        hash_auth_value(raw_code.strip()),
+    }
+    result = session.execute(
+        update(MfaRecoveryCode)
+        .where(
+            MfaRecoveryCode.user_id == user_id,
+            MfaRecoveryCode.code_hash.in_(candidates),
+            MfaRecoveryCode.used_at.is_(None),
+        )
+        .values(used_at=datetime.now(timezone.utc))
+    )
+    return result.rowcount == 1
+
+
+def _oauth_error(reason: str):
+    return redirect(
+        f"{current_app.config['FRONTEND_URL']}/login?oauth_error={reason}"
+    )
+
+
 def _tokens(user: User) -> tuple:
     return jsonify(
         access_token=create_access_token(user.id, user.role.value),
@@ -472,20 +523,12 @@ def _mfa_challenge(user: User) -> tuple:
             user_id=user.id,
             challenge_hash=hash_auth_value(challenge),
             expires_at=datetime.now(timezone.utc)
-            + timedelta(minutes=_challenge_minutes()),
+            + timedelta(minutes=current_app.config["MFA_CHALLENGE_MINUTES"]),
         )
     )
     session.commit()
     return jsonify(mfa_required=True, challenge_id=challenge), 200
 
 
-def _challenge_minutes() -> int:
-    from flask import current_app
-
-    return current_app.config["MFA_CHALLENGE_MINUTES"]
-
-
 def _totp_encryption_key() -> str:
-    from flask import current_app
-
-    return current_app.config["TOTP_ENCRYPTION_KEY"] or current_app.config["SECRET_KEY"]
+    return current_app.config["TOTP_ENCRYPTION_KEY"]
