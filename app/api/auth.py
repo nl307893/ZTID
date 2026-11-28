@@ -1,9 +1,10 @@
+import hmac
 import secrets
 import re
 from datetime import datetime, timedelta, timezone
 
 from authlib.integrations.requests_client import OAuth2Session
-from flask import Blueprint, jsonify, request, redirect
+from flask import Blueprint, current_app, jsonify, request, redirect
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 from sqlalchemy import select
@@ -26,7 +27,9 @@ from app.auth.mfa import (
     generate_recovery_codes,
     hash_auth_value,
 )
+from app.auth.password_policy import password_policy_error
 from app.database import get_session
+from app.extensions import limiter
 from app.models import (
     MfaChallenge,
     MfaRecoveryCode,
@@ -40,7 +43,18 @@ import pyotp
 
 auth_bp = Blueprint("auth", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-MIN_PASSWORD_LENGTH = 12
+
+
+def _login_account_key() -> str:
+    data = request.get_json(silent=True)
+    email = data.get("email") if isinstance(data, dict) else None
+    normalized_email = email.strip().lower() if isinstance(email, str) else ""
+    secret = str(current_app.config["SECRET_KEY"]).encode()
+    return hmac.digest(
+        secret,
+        normalized_email.encode(),
+        "sha256",
+    ).hex()
 
 
 @auth_bp.post("/register")
@@ -57,10 +71,9 @@ def register():
     if not isinstance(email, str) or not EMAIL_PATTERN.fullmatch(email.strip()):
         return jsonify(error="invalid email"), 400
     email = email.strip().lower()
-    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
-        return jsonify(
-            error=f"password must be at least {MIN_PASSWORD_LENGTH} characters"
-        ), 400
+    password_error = password_policy_error(password)
+    if password_error:
+        return jsonify(error=password_error), 400
     if (first_name and len(first_name) > 100) or (
         last_name and len(last_name) > 100
     ):
@@ -85,6 +98,15 @@ def register():
 
 
 @auth_bp.post("/login")
+@limiter.limit(
+    "20 per 15 minutes",
+    deduct_when=lambda response: response.status_code == 401,
+)
+@limiter.limit(
+    "5 per 15 minutes",
+    key_func=_login_account_key,
+    deduct_when=lambda response: response.status_code == 401,
+)
 def login():
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):

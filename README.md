@@ -43,6 +43,19 @@ POSTGRES_PASSWORD=haslo-bazy
 SECRET_KEY=dlugi-losowy-sekret
 ```
 
+## Polityka haseł i limit logowania
+
+Hasła muszą mieć co najmniej 15 znaków, jeśli konto nie ma włączonego MFA,
+albo 8 znaków przy aktywnym MFA. Aplikacja odrzuca też hasła z lokalnej listy
+popularnych, zakazanych haseł. Lista nie jest automatycznie synchronizowana
+z zewnętrznymi bazami wycieków.
+
+Logowanie ograniczone jest do 5 nieudanych prób na konto i 20 na adres IP
+w ciągu 15 minut. Lokalnie używany jest magazyn pamięciowy (`memory://`),
+który resetuje się po restarcie i nie jest współdzielony przez wiele procesów.
+Przy wielu procesach lub instancjach należy skonfigurować wspólny magazyn
+limitów przez `RATELIMIT_STORAGE_URI`.
+
 Utwórz środowisko wirtualne i zainstaluj zależności:
 
 ```powershell

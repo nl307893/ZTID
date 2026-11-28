@@ -25,6 +25,8 @@ export function ProfilePage() {
 
   if (!profile) return <p className="page-message">Loading profile…</p>;
 
+  const minimumPasswordLength = profile.mfa_enabled ? 8 : 15;
+
   async function saveName(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -51,8 +53,10 @@ export function ProfilePage() {
 
   async function savePassword(event: FormEvent) {
     event.preventDefault();
-    if (newPassword.length < 8) {
-      setError("New password must be at least 8 characters");
+    if (Array.from(newPassword).length < minimumPasswordLength) {
+      setError(
+        `New password must be at least ${minimumPasswordLength} characters`,
+      );
       return;
     }
     setError("");
@@ -162,7 +166,7 @@ export function ProfilePage() {
         </label>
         <label>
           New password
-          <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={8} autoComplete="new-password" />
+          <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={minimumPasswordLength} autoComplete="new-password" />
         </label>
         <button className="button" type="submit">Change password</button>
       </form>

@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.decorators import login_required
 from app.auth.password import hash_password, verify_password
+from app.auth.password_policy import password_policy_error
 from app.database import get_session
 from app.models import User
 from ..ticket_helpers import current_user_id, user_display_name
@@ -13,7 +14,6 @@ from ..ticket_helpers import current_user_id, user_display_name
 
 users_bp = Blueprint("users", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-MIN_PASSWORD_LENGTH = 8
 
 
 @users_bp.get("/me")
@@ -69,7 +69,9 @@ def update_email():
 @users_bp.patch("/me/password")
 @login_required
 def update_password():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="request body must be an object"), 400
     current_password = data.get("current_password")
     new_password = data.get("new_password")
     if not isinstance(current_password, str) or not isinstance(
@@ -78,14 +80,15 @@ def update_password():
         return jsonify(
             error="current_password and new_password are required"
         ), 400
-    if len(new_password) < MIN_PASSWORD_LENGTH:
-        return jsonify(
-            error=f"new password must be at least {MIN_PASSWORD_LENGTH} characters"
-        ), 400
-
     user = _current_user()
     if user is None:
         return jsonify(error="User not found"), 404
+    password_error = password_policy_error(
+        new_password,
+        mfa_enabled=user.mfa_enabled,
+    )
+    if password_error:
+        return jsonify(error=password_error), 400
     if (
         user.password_hash is None
         or not verify_password(current_password, user.password_hash)

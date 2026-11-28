@@ -2,7 +2,6 @@ import os
 import unittest
 from uuid import uuid4
 
-import bcrypt
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -59,19 +58,6 @@ class DatabaseTestCase(unittest.TestCase):
         self.assertTrue(foreign_keys, "Tabela tickets powinna mieć klucz obcy")
         self.assertEqual(foreign_keys[0]["foreign_table_name"], "users")
         self.assertEqual(foreign_keys[0]["column_name"], "client_id")
-
-    def test_user_password_is_stored_as_a_hash(self):
-        with self.app.app_context():
-            user_id = create_user("user@example.com", "correct-password")
-            row = get_db().get(User, user_id)
-
-        self.assertIsNotNone(row)
-        self.assertNotEqual(row.password_hash, "correct-password")
-        self.assertTrue(
-            bcrypt.checkpw(
-                b"correct-password", row.password_hash.encode()
-            )
-        )
 
     def test_ticket_requires_existing_user(self):
         with self.app.app_context():

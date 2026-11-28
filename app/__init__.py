@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 from .api import api_bp
 from .database import init_app
+from .extensions import limiter
 
 
 load_dotenv()
@@ -19,6 +20,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         JWT_ACCESS_MINUTES=int(os.getenv("JWT_ACCESS_MINUTES", "15")),
         JWT_REFRESH_DAYS=int(os.getenv("JWT_REFRESH_DAYS", "30")),
         CORS_ORIGINS=os.getenv("CORS_ORIGINS", "http://localhost:5173"),
+        RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
         GOOGLE_CLIENT_ID=os.getenv("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET=os.getenv("GOOGLE_CLIENT_SECRET"),
         GOOGLE_REDIRECT_URI=os.getenv(
@@ -36,6 +38,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config is not None:
         app.config.update(test_config)
 
+    limiter.init_app(app)
     init_app(app)
     app.register_blueprint(api_bp)
     origins = [

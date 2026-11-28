@@ -16,8 +16,8 @@ export function RegisterPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (password.length < 12) {
-      setError("Password must be at least 12 characters");
+    if (Array.from(password).length < 15) {
+      setError("Password must be at least 15 characters");
       return;
     }
     setError("");
@@ -76,7 +76,7 @@ export function RegisterPage() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required
-            minLength={12}
+            minLength={15}
             autoComplete="new-password"
           />
         </label>
