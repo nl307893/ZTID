@@ -265,18 +265,23 @@ def totp_disable():
     if user is None:
         return jsonify(error="User not found"), 404
 
-    if user.password_hash is not None:
-        authenticated = isinstance(password, str) and verify_password(
-            password, user.password_hash
-        )
-        if authenticated and needs_rehash(user.password_hash):
-            user.password_hash = hash_password(password)
-    else:
-        authenticated = isinstance(code, str) and _verify_totp(user, code)
+    authenticated_by_password = (
+        user.password_hash is not None
+        and isinstance(password, str)
+        and verify_password(password, user.password_hash)
+    )
+    if authenticated_by_password and needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
+    authenticated_by_totp = (
+        not authenticated_by_password
+        and isinstance(code, str)
+        and _verify_totp(user, code)
+    )
+    authenticated = authenticated_by_password or authenticated_by_totp
 
     if not authenticated:
         return jsonify(
-            error="Password required"
+            error="Password or TOTP code required"
             if user.password_hash is not None
             else "TOTP code required"
         ), 401
