@@ -133,8 +133,26 @@ export function ProfilePage() {
       <p className="muted">
         Signed in as {profile.role}. {profile.email}
       </p>
-      {message && <p className="success">{message}</p>}
-      {error && <p className="error">{error}</p>}
+      {(message || error) && (
+        <div
+          className={`notice ${error ? "notice-error" : "notice-success"}`}
+          role={error ? "alert" : "status"}
+          aria-live={error ? "assertive" : "polite"}
+        >
+          <span>{error || message}</span>
+          <button
+            className="notice-dismiss"
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => {
+              setMessage("");
+              setError("");
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <form className="card stack" onSubmit={saveName}>
         <h2>Name</h2>
