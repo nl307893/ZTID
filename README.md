@@ -336,3 +336,8 @@ docker compose down -v
 - `db/migrations/` - migracje Alembic,
 - `db/seed.py` - dane demonstracyjne,
 - `tests/` - testy API i bazy danych.
+
+## Dokumentacja techniczna
+
+Diagramy UML, algorytmy, przypadki użycia, schemat bazy danych, strukturę
+projektu i opis zabezpieczeń zebrano w [dokumentacji technicznej](docs/).
