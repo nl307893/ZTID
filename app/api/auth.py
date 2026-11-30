@@ -771,6 +771,7 @@ def google_start():
         state=state,
         nonce=nonce,
         code_verifier=code_verifier,
+        prompt="select_account",
     )
     response = redirect(authorization_url)
 
