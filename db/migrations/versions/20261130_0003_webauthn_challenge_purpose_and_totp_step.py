@@ -1,15 +1,7 @@
-"""Add webauthn tables, totp last used step and metadata table.
-
-Revision ID: 20261130_0003
-Revises: 20261123_0002
-Create Date: 2026-11-30 00:00:00.000000
-
-"""
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, UUID, BYTEA
 
-# revision identifiers, used by Alembic.
 revision = "20261130_0003"
 down_revision = "20261123_0002"
 branch_labels = None
@@ -17,10 +9,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # 1. Dodanie kolumny totp_last_used_step do tabeli users
     op.add_column("users", sa.Column("totp_last_used_step", sa.Integer(), nullable=True))
 
-    # 2. Utworzenie tabeli metadata (singleton)
     op.create_table(
         "metadata",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -30,7 +20,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
-    # 3. Utworzenie tabeli znanych uwierzytelniaczy (Known Authenticators)
+
     op.create_table(
         "webauthn_known_authenticators",
         sa.Column("aaguid", UUID(), nullable=False),
@@ -39,7 +29,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("aaguid"),
     )
 
-    # 4. Utworzenie tabeli wyzwań WebAuthn (Challenges)
     op.create_table(
         "webauthn_challenges",
         sa.Column("challenge_id", UUID(), nullable=False),
@@ -50,7 +39,7 @@ def upgrade() -> None:
         sa.Column("mfa_challenge_id", UUID(), nullable=True),
         sa.CheckConstraint("purpose IN ('register', 'authenticate')", name="ck_webauthn_challenges_purpose"),
         sa.CheckConstraint("(purpose = 'authenticate') = (mfa_challenge_id IS NOT NULL)", name="ck_webauthn_challenges_mfa_link"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["mfa_challenge_id"], ["mfa_challenges.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("challenge_id"),
     )
@@ -58,11 +47,10 @@ def upgrade() -> None:
     op.create_index("ix_webauthn_challenges_mfa_challenge_id", "webauthn_challenges", ["mfa_challenge_id"], unique=False)
     op.create_index("ix_webauthn_challenges_user_purpose_created", "webauthn_challenges", ["user_id", "purpose", "created_at"], unique=False)
 
-    # 5. Utworzenie typów ENUM w PostgreSQL dla transportów i urządzeń
+
     op.execute("CREATE TYPE authenticatortransport AS ENUM ('USB', 'NFC', 'BLE', 'INTERNAL', 'HYBRID')")
     op.execute("CREATE TYPE credentialdevicetype AS ENUM ('SINGLE_DEVICE', 'MULTI_DEVICE')")
 
-    # 6. Utworzenie tabeli poświadczeń WebAuthn (Credentials)
     op.create_table(
         "webauthn_credentials",
         sa.Column("credential_id", BYTEA(), nullable=False),
@@ -77,14 +65,13 @@ def upgrade() -> None:
         sa.Column("registered_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("last_used", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["aaguid"], ["webauthn_known_authenticators.aaguid"], ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("credential_id"),
     )
     op.create_index("ix_webauthn_credentials_user_id", "webauthn_credentials", ["user_id"], unique=False)
 
 
 def downgrade() -> None:
-    # Usunięcie w odwrotnej kolejności
     op.drop_index("ix_webauthn_credentials_user_id", table_name="webauthn_credentials")
     op.drop_table("webauthn_credentials")
     
