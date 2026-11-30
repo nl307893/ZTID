@@ -35,6 +35,7 @@ from webauthn.helpers.structs import (
     AuthenticatorAttachment,
     AuthenticatorSelectionCriteria,
     AuthenticatorTransport,
+    AttestationConveyancePreference,
     PublicKeyCredentialDescriptor,
     PublicKeyCredentialHint,
     ResidentKeyRequirement,
@@ -420,6 +421,7 @@ def mfa_webauthn_create_options() -> ResponseReturnValue:
         user_name=user.email,
         user_id=user.id.bytes,  # py_webauthn wants bytes; user.id is a UUID
         user_display_name=user.full_name,
+        attestation=AttestationConveyancePreference.INDIRECT,
         authenticator_selection=AuthenticatorSelectionCriteria(
             authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
             resident_key=ResidentKeyRequirement.DISCOURAGED,
@@ -774,7 +776,7 @@ def google_start():
     )
     response = redirect(authorization_url)
 
-  
+
     response.set_cookie(
         key=f"oauth_tx_{state}",
         value=browser_binding,
