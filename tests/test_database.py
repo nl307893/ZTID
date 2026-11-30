@@ -21,15 +21,10 @@ class DatabaseTestCase(unittest.TestCase):
 
     def tearDown(self):
         with self.app.app_context():
-            get_db().execute(text(
-                "DROP TABLE IF EXISTS "
-                "refresh_tokens, ticket_history, comments, tickets, users, "
-                "alembic_version CASCADE"
-            ))
-            get_db().execute(text(
-                "                DROP TYPE IF EXISTS ticket_category, ticket_status, user_role CASCADE"
-            ))
-            get_db().commit()
+            db = get_db()
+            db.execute(text("DROP SCHEMA public CASCADE"))
+            db.execute(text("CREATE SCHEMA public"))
+            db.commit()
 
     def test_database_is_created_with_related_tables(self):
         with self.app.app_context():

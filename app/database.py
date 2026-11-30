@@ -162,4 +162,5 @@ def init_app(app) -> None:
     if app.config["INIT_DB"]:
         with app.app_context():
             init_db()
-            update_authenticators()
+            if not app.testing:
+                update_authenticators()
