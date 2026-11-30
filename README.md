@@ -288,7 +288,25 @@ automatycznie przy starcie aplikacji. Ręczne wykonanie:
 ```powershell
 .venv\Scripts\python.exe -m db.migrate
 ```
+## Uruchomienie testów
 
+Zainstaluj zależności testowe (jednorazowo):
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+Uruchomienie **wszystkich testów jednym poleceniem** (wymaga działającego Dockera dla kontenera PostgreSQL):
+
+```powershell
+.venv\Scripts\python.exe -m pytest -v
+```
+
+Uruchomienie wyłącznie testów niewymagających Dockera (jednostkowych i smoke):
+
+```powershell
+.venv\Scripts\python.exe -m pytest -v -m "unit or smoke"
+```
 ## Zatrzymanie
 
 Zatrzymanie kontenera:
