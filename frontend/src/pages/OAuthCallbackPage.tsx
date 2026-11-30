@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { apiErrorMessage } from "../api/client";
@@ -10,6 +10,7 @@ export function OAuthCallbackPage() {
   const navigate = useNavigate();
   const { exchangeGoogleCode } = useAuth();
   const [error, setError] = useState("");
+  const exchangeStarted = useRef(false);
 
   useEffect(() => {
     const code = searchParams.get("code");
@@ -17,6 +18,11 @@ export function OAuthCallbackPage() {
       setError("Google login was cancelled or the exchange code is missing.");
       return;
     }
+    if (exchangeStarted.current) {
+      return;
+    }
+
+    exchangeStarted.current = true;
     void exchangeGoogleCode(code)
       .then((result) => {
         if ("mfa_required" in result) {

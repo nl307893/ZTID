@@ -48,7 +48,9 @@ def upgrade() -> None:
             state_hash TEXT NOT NULL UNIQUE,
             nonce_hash TEXT NOT NULL UNIQUE,
             expires_at TIMESTAMPTZ NOT NULL,
-            consumed_at TIMESTAMPTZ
+            consumed_at TIMESTAMPTZ,
+            browser_binding_hash TEXT NOT NULL,
+            code_verifier TEXT NOT NULL
         )
         """
     )
