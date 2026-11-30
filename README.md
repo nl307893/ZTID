@@ -1,5 +1,10 @@
-# System zgłoszeń serwisowych
-
+# Zarządzanie Tożsamością i Dostępem - system zgłoszeń serwisowych
+## System zgłoszeń serwisowych
+### Członkowie zespołu:
+- Michał Barcik
+- Krzysztof Dziembała
+- Adam Grelewicz
+- Norbert Luchowski
 ## Technologie
 
 - Python 3.11+
@@ -8,12 +13,12 @@
 - SQLAlchemy
 - Alembic
 - JWT
-- bcrypt
+- bcrypt/argon
 - Docker Compose
 
 ## Wymagania środowiskowe
 
-Przed uruchomieniem zainstaluj:
+Wymagane:
 
 - Python 3.11 lub nowszy,
 - Docker Desktop z Docker Compose,
@@ -42,19 +47,6 @@ W pliku `.env` ustaw własne wartości, szczególnie:
 POSTGRES_PASSWORD=haslo-bazy
 SECRET_KEY=dlugi-losowy-sekret
 ```
-
-## Polityka haseł i limit logowania
-
-Hasła muszą mieć co najmniej 15 znaków, jeśli konto nie ma włączonego MFA,
-albo 8 znaków przy aktywnym MFA. Aplikacja odrzuca też hasła z lokalnej listy
-popularnych, zakazanych haseł. Lista nie jest automatycznie synchronizowana
-z zewnętrznymi bazami wycieków.
-
-Logowanie ograniczone jest do 5 nieudanych prób na konto i 20 na adres IP
-w ciągu 15 minut. Lokalnie używany jest magazyn pamięciowy (`memory://`),
-który resetuje się po restarcie i nie jest współdzielony przez wiele procesów.
-Przy wielu procesach lub instancjach należy skonfigurować wspólny magazyn
-limitów przez `RATELIMIT_STORAGE_URI`.
 
 Utwórz środowisko wirtualne i zainstaluj zależności:
 
@@ -297,21 +289,6 @@ automatycznie przy starcie aplikacji. Ręczne wykonanie:
 .venv\Scripts\python.exe -m db.migrate
 ```
 
-## Testy
-
-Testy wymagają osobnej bazy PostgreSQL. Ustaw `TEST_DATABASE_URL`, a następnie:
-
-```powershell
-$env:TEST_DATABASE_URL="postgresql://devsecops:haslo-bazy@localhost:5435/devsecops_test"
-.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
-```
-
-Pojedynczy moduł:
-
-```powershell
-.venv\Scripts\python.exe -m unittest tests.test_tickets
-```
-
 ## Zatrzymanie
 
 Zatrzymanie kontenera:
@@ -337,7 +314,13 @@ docker compose down -v
 - `db/seed.py` - dane demonstracyjne,
 - `tests/` - testy API i bazy danych.
 
-## Dokumentacja techniczna
+## Polityka haseł i limit logowania
 
-Diagramy UML, algorytmy, przypadki użycia, schemat bazy danych, strukturę
-projektu i opis zabezpieczeń zebrano w [dokumentacji technicznej](docs/).
+Hasła muszą mieć co najmniej 15 znaków, jeśli konto nie ma włączonego MFA,
+albo 8 znaków przy aktywnym MFA. Aplikacja odrzuca też hasła z lokalnej listy zakazanych haseł. 
+
+Logowanie ograniczone jest do 5 nieudanych prób na konto i 20 na adres IP
+w ciągu 15 minut. Lokalnie używany jest magazyn pamięciowy (`memory://`),
+który resetuje się po restarcie i nie jest współdzielony przez wiele procesów.
+Przy wielu procesach lub instancjach należy skonfigurować wspólny magazyn
+limitów przez `RATELIMIT_STORAGE_URI`.
