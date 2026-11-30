@@ -114,7 +114,7 @@ class AuthEndpointTestCase(unittest.TestCase):
             "/api/auth/login/mfa",
             json={
                 "challenge_id": challenge["challenge_id"],
-                "code": pyotp.TOTP(setup["secret"]).now(),
+                "code": self._next_totp_code(setup["secret"]),
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -149,6 +149,11 @@ class AuthEndpointTestCase(unittest.TestCase):
             setup["secret"],
             response.get_json()["recovery_codes"],
         )
+
+    def _next_totp_code(self, secret):
+        totp = pyotp.TOTP(secret)
+        next_step = int(datetime.now(timezone.utc).timestamp()) // totp.interval + 1
+        return totp.at(next_step * totp.interval)
 
     def test_recovery_code_can_only_be_used_once(self):
         credentials, _headers, _secret, recovery_codes = (
@@ -219,17 +224,19 @@ class AuthEndpointTestCase(unittest.TestCase):
             "/api/auth/login",
             json=credentials,
         ).get_json()["challenge_id"]
-        get_db().execute(
-            text(
-                "UPDATE mfa_challenges SET expires_at = :expires_at "
-                "WHERE challenge_hash = :challenge_hash"
-            ),
-            {
-                "expires_at": datetime.now(timezone.utc) - timedelta(minutes=1),
-                "challenge_hash": hash_auth_value(challenge_id),
-            },
-        )
-        get_db().commit()
+        with self.app.app_context():
+            get_db().execute(
+                text(
+                    "UPDATE mfa_challenges SET expires_at = :expires_at "
+                    "WHERE challenge_hash = :challenge_hash"
+                ),
+                {
+                    "expires_at": datetime.now(timezone.utc)
+                    - timedelta(minutes=1),
+                    "challenge_hash": hash_auth_value(challenge_id),
+                },
+            )
+            get_db().commit()
 
         response = self.client.post(
             "/api/auth/login/mfa",
@@ -246,7 +253,7 @@ class AuthEndpointTestCase(unittest.TestCase):
         response = self.client.post(
             "/api/auth/mfa/totp/disable",
             headers=headers,
-            json={"code": pyotp.TOTP(secret).now()},
+            json={"code": self._next_totp_code(secret)},
         )
 
         self.assertEqual(response.status_code, 204)

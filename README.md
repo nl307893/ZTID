@@ -56,6 +56,21 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+## Testy
+
+Wymagane są Python 3.11+ i uruchomiony Docker Desktop. W katalogu projektu
+uruchom:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\test.ps1
+```
+
+Skrypt przygotuje środowisko `.venv` i zależności, uruchomi tymczasowy
+PostgreSQL, wykona wszystkie testy oraz usunie kontener po zakończeniu.
+Nie wymaga ręcznego ustawiania `TEST_DATABASE_URL` ani używania bazy z `.env`.
+`ExecutionPolicy Bypass` dotyczy tylko uruchomionego procesu PowerShell i nie
+zmienia ustawień systemowych.
+
 ## Uruchomienie
 
 Najprostszy sposób:

@@ -174,12 +174,19 @@ class AuthSecurityTestCase(unittest.TestCase):
     def test_oauth_callback_rejects_nonce_mismatch(self):
         oauth_state = SimpleNamespace(
             nonce_hash=hash_auth_value("expected-nonce"),
+            browser_binding_hash=hash_auth_value("browser-binding"),
+            code_verifier="code-verifier",
             consumed_at=None,
         )
         session = Mock()
         session.scalar.return_value = oauth_state
         oauth_client = Mock()
         oauth_client.fetch_token.return_value = {"id_token": "id-token"}
+        self.client.set_cookie(
+            "oauth_tx_valid-state",
+            "browser-binding",
+            secure=True,
+        )
 
         with (
             patch("app.api.auth.get_session", return_value=session),
@@ -190,7 +197,8 @@ class AuthSecurityTestCase(unittest.TestCase):
             ),
         ):
             response = self.client.get(
-                "/api/auth/google/callback?state=valid-state&code=authorization-code"
+                "/api/auth/google/callback?state=valid-state&code=authorization-code",
+                base_url="https://localhost",
             )
 
         self.assertEqual(response.status_code, 302)
@@ -202,9 +210,9 @@ class AuthSecurityTestCase(unittest.TestCase):
             user_id=uuid4(),
             consumed_at=None,
         )
-        user = SimpleNamespace(mfa_enabled=False)
+        user = SimpleNamespace(id=uuid4(), totp_enabled=False)
         session = Mock()
-        session.scalar.side_effect = [oauth_exchange, None]
+        session.scalar.side_effect = [oauth_exchange, None, None]
         session.get.return_value = user
 
         with (
@@ -228,11 +236,12 @@ class AuthSecurityTestCase(unittest.TestCase):
         user = SimpleNamespace(
             id=uuid4(),
             password_hash="password-hash",
-            mfa_enabled=True,
+            totp_enabled=True,
             mfa_enabled_at=datetime.now(timezone.utc),
             totp_secret_encrypted="encrypted-secret",
         )
         session = Mock()
+        session.scalar.return_value = 0
         session.get.return_value = user
 
         with (
@@ -248,17 +257,19 @@ class AuthSecurityTestCase(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(user.mfa_enabled)
+        self.assertFalse(user.totp_enabled)
+        self.assertIsNone(user.mfa_enabled_at)
 
     def test_password_backed_user_can_disable_mfa_with_password(self):
         user = SimpleNamespace(
             id=uuid4(),
             password_hash="password-hash",
-            mfa_enabled=True,
+            totp_enabled=True,
             mfa_enabled_at=datetime.now(timezone.utc),
             totp_secret_encrypted="encrypted-secret",
         )
         session = Mock()
+        session.scalar.return_value = 0
         session.get.return_value = user
 
         with (
@@ -274,7 +285,8 @@ class AuthSecurityTestCase(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(user.mfa_enabled)
+        self.assertFalse(user.totp_enabled)
+        self.assertIsNone(user.mfa_enabled_at)
 
 
 if __name__ == "__main__":
