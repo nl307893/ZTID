@@ -6,6 +6,8 @@ from .ticket_history import TicketHistory
 from .user import User
 from .mfa import MfaChallenge, MfaRecoveryCode
 from .oauth import OAuthExchange, OAuthState
+from .meta import Metadata
+from .webauthn import WebAuthnCredential, WebAuthnChallenge, KnownAuthenticators
 
 __all__ = [
     "Comment",
@@ -20,4 +22,8 @@ __all__ = [
     "MfaRecoveryCode",
     "OAuthExchange",
     "OAuthState",
+    "Metadata",
+    "WebAuthnCredential",
+    "WebAuthnChallenge",
+    "KnownAuthenticators"
 ]

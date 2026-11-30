@@ -1,14 +1,31 @@
 import hmac
 import secrets
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
+from uuid import UUID
 
 from authlib.integrations.requests_client import OAuth2Session
 from flask import Blueprint, current_app, jsonify, redirect, request
+from flask.typing import ResponseReturnValue
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.sql import or_
+import webauthn
+from webauthn.helpers import (
+	options_to_json_dict,
+    parse_authentication_credential_json,
+    parse_registration_credential_json,
+)
+from webauthn.helpers.structs import (
+    AuthenticatorAttachment,
+	AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    PublicKeyCredentialHint,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
 from app.auth.service import (
     create_access_token,
@@ -32,13 +49,15 @@ from app.auth.password_policy import password_policy_error
 from app.database import get_session
 from app.extensions import limiter
 from app.models import (
+    KnownAuthenticators,
     MfaChallenge,
     MfaRecoveryCode,
     OAuthExchange,
     OAuthState,
     User,
     UserRole,
-    user,
+    WebAuthnCredential,
+    WebAuthnChallenge,
 )
 import pyotp
 
@@ -57,7 +76,6 @@ def _validate_auth_config(state):
         )
     if key == config.get("SECRET_KEY"):
         raise RuntimeError("TOTP_ENCRYPTION_KEY must differ from SECRET_KEY")
-    
 
 
 def _login_account_key() -> str:
@@ -177,7 +195,7 @@ def login_mfa():
     user = session.get(User, challenge.user_id)
     valid = False
     used_recovery_code = False
-    if user is not None and user.mfa_enabled:
+    if user is not None and user.totp_enabled:
         valid = _verify_totp(user, code)
         if not valid:
             used_recovery_code = _consume_recovery_code(
@@ -201,7 +219,7 @@ def totp_setup():
     user = get_session().get(User, current_user_id())
     if user is None:
         return jsonify(error="User not found"), 404
-    if user.mfa_enabled is True:
+    if user.totp_enabled is True:
         return jsonify(error="MFA is already enabled"), 400
     secret = pyotp.random_base32()
     user.totp_secret_encrypted = encrypt_totp_secret(
@@ -237,7 +255,7 @@ def totp_confirm():
     if not pyotp.TOTP(secret).verify(code.strip(), valid_window=1):
         return jsonify(error="Invalid TOTP code"), 400
 
-    user.mfa_enabled = True
+    user.totp_enabled = True
     user.mfa_enabled_at = datetime.now(timezone.utc)
     session.execute(
         delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
@@ -286,7 +304,7 @@ def totp_disable():
             else "TOTP code required"
         ), 401
 
-    user.mfa_enabled = False
+    user.totp_enabled = False
     user.mfa_enabled_at = None
     user.totp_secret_encrypted = None
     session.execute(
@@ -295,6 +313,276 @@ def totp_disable():
     revoke_all_refresh_tokens(user.id)
     session.commit()
     return "", 204
+
+
+@auth_bp.get("/mfa/webauthn/options")
+@login_required
+def mfa_webauthn_create_options() -> ResponseReturnValue:
+    session = get_session()
+    user = session.get(User, current_user_id())
+    if user is None:
+        return jsonify(error="User not found"), 404
+
+    existing_credential_ids = session.scalars(
+        select(WebAuthnCredential.credential_id).where(
+            WebAuthnCredential.user_id == user.id
+        )
+    )
+    registration_options = webauthn.generate_registration_options(
+        rp_id=current_app.config["DOMAIN"],
+        rp_name="Service desk",
+        user_name=user.email,
+        user_id=user.id,
+        user_display_name=user.full_name,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
+            resident_key=ResidentKeyRequirement.DISCOURAGED,
+            user_verification=UserVerificationRequirement.DISCOURAGED,
+        ),
+        exclude_credentials=[
+            PublicKeyCredentialDescriptor(id) for id in existing_credential_ids
+        ],
+        hints=[PublicKeyCredentialHint.SECURITY_KEY, PublicKeyCredentialHint.HYBRID]
+    )
+    challenge = WebAuthnChallenge(
+        user_id=user.id, challenge=registration_options.challenge
+    )
+    session.add(challenge)
+    session.commit()
+    return jsonify(
+        webauthn_challenge_id=challenge.challenge_id,
+        options=options_to_json_dict(registration_options),
+    )
+
+
+@auth_bp.post("/mfa/webauthn")
+@login_required
+def mfa_webauthn_create() -> ResponseReturnValue:
+    data = request.json
+    if not isinstance(data, dict):
+        return jsonify(error="Bad request"), 400
+    challenge_id = data.get("webauthn_challenge_id")
+    credential = data.get("credential")
+    if not isinstance(challenge_id, str) or not isinstance(credential, dict):
+        return jsonify(error="Bad request"), 400
+    challenge_id = UUID(challenge_id)
+    session = get_session()
+    user = session.get(User, current_user_id())
+    if user is None:
+        return jsonify(error="User not found"), 404
+
+    challenge = session.scalar(
+        select(WebAuthnChallenge).where(
+            WebAuthnChallenge.challenge_id == challenge_id,
+            WebAuthnChallenge.user_id == user.id,
+        )
+    )
+    if challenge is None:
+        return jsonify(error="Challenge not found"), 404
+    now = datetime.now(tz=UTC)
+    last_valid = now - timedelta(minutes=current_app.config["MFA_CHALLENGE_MINUTES"])
+    # Used challenges must be deleted immediately, even if verification fails
+    session.execute(
+        delete(WebAuthnChallenge).where(
+            or_(
+                WebAuthnChallenge.challenge_id == challenge_id,
+                WebAuthnChallenge.created_at < last_valid,
+            )
+        )
+    )
+    session.commit()
+    if challenge.created_at < last_valid:
+        return jsonify(error="Challenge expired"), 401
+
+    credential = parse_registration_credential_json(credential)
+    try:
+        verification = webauthn.verify_registration_response(
+            credential=credential,
+            expected_challenge=challenge.challenge,
+            expected_rp_id=current_app.config["DOMAIN"],
+            expected_origin=current_app.config["FRONTEND_URL"],
+        )
+    except Exception as e:
+        return jsonify(error=e.args[0]), 401
+
+    cred_name = session.scalar(
+        select(KnownAuthenticators.friendly_name).where(
+            KnownAuthenticators.aaguid == verification.aaguid
+        )
+    )
+
+    webauthn_credential = WebAuthnCredential(
+        credential_id=verification.credential_id,
+        user_id=user.id,
+        credential_public_key=verification.credential_public_key,
+        sign_count=verification.sign_count,
+        name=cred_name or "Unknown",
+        aaguid=verification.aaguid,
+        transports=credential.response.transports,
+        device_type=verification.credential_device_type,
+        backed_up=verification.credential_backed_up,
+    )
+    session.add(webauthn_credential)
+    recovery_codes: list[str] | None = None
+    if not user.totp_enabled:
+        recovery_codes = generate_recovery_codes()
+        for recovery_code in recovery_codes:
+            session.add(
+                MfaRecoveryCode(
+                    user_id=user.id,
+                    code_hash=hash_auth_value(normalize_recovery_code(recovery_code)),
+                )
+            )
+    session.commit()
+    return jsonify(recovery_codes=recovery_codes)
+
+
+@auth_bp.post("/login/mfa/webauthn/options")
+def mfa_webauthn_verify_option() -> ResponseReturnValue:
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="request body must be an object"), 400
+    challenge_value = data.get("challenge_id")
+    if not isinstance(challenge_value, str):
+        return jsonify(error="challenge_id is required"), 400
+
+    session = get_session()
+    challenge = session.scalar(
+        select(MfaChallenge)
+        .where(
+            MfaChallenge.challenge_hash == hash_auth_value(challenge_value),
+            MfaChallenge.consumed_at.is_(None),
+            MfaChallenge.expires_at > datetime.now(timezone.utc),
+        )
+        .with_for_update()
+    )
+    if challenge is None:
+        return jsonify(error="Invalid or expired MFA challenge"), 401
+    if challenge.attempts >= 5:
+        challenge.consumed_at = datetime.now(timezone.utc)
+        session.commit()
+        return jsonify(error="MFA challenge locked"), 423
+
+    user = session.get(User, challenge.user_id)
+    if user is None:
+        return jsonify(error="User not found"), 404
+
+    options = webauthn.generate_authentication_options(
+        rp_id=current_app.config["DOMAIN"],
+        allow_credentials=[
+            PublicKeyCredentialDescriptor(id=c.credential_id, transports=c.transports)
+            for c in user.webauthn_credentials
+        ],
+    )
+    challenge = WebAuthnChallenge(
+        user_id=user.id,
+        challenge=options.challenge,
+    )
+    session.add(challenge)
+    session.commit()
+    return jsonify(
+        webauthn_challenge_id=challenge.challenge_id,
+        options=options_to_json_dict(options),
+    )
+
+
+@auth_bp.post("/login/mfa/webauthn")
+def mfa_webauthn_verify() -> ResponseReturnValue:
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="request body must be an object"), 400
+    challenge_value = data.get("challenge_id")
+    challenge_id = data.get("webauthn_challenge_id")
+    credential = data.get("credential")
+    if (
+        not isinstance(challenge_value, str)
+        or not isinstance(challenge_id, str)
+        or not isinstance(credential, dict)
+    ):
+        return (
+            jsonify(
+                error="challenge_id, webauthn_challenge_id and credential are required"
+            ),
+            400,
+        )
+    challenge_id = UUID(challenge_id)
+
+    session = get_session()
+    challenge = session.scalar(
+        select(MfaChallenge)
+        .where(
+            MfaChallenge.challenge_hash == hash_auth_value(challenge_value),
+            MfaChallenge.consumed_at.is_(None),
+            MfaChallenge.expires_at > datetime.now(timezone.utc),
+        )
+        .with_for_update()
+    )
+    if challenge is None:
+        return jsonify(error="Invalid or expired MFA challenge"), 401
+    if challenge.attempts >= 5:
+        challenge.consumed_at = datetime.now(timezone.utc)
+        session.commit()
+        return jsonify(error="MFA challenge locked"), 423
+
+    challenge.attempts += 1
+    user = session.get(User, challenge.user_id)
+    if user is None:
+        session.commit()
+        return jsonify(error="User not found"), 404
+
+    challenge = session.scalar(
+        select(WebAuthnChallenge).where(
+            WebAuthnChallenge.challenge_id == challenge_id,
+            WebAuthnChallenge.user_id == user.id,
+        )
+    )
+    if challenge is None:
+        session.commit()
+        return jsonify(error="Challenge not found"), 404
+    now = datetime.now(tz=UTC)
+    last_valid = now - timedelta(minutes=current_app.config["MFA_CHALLENGE_MINUTES"])
+    # Used challenges must be deleted immediately, even if verification fails
+    session.execute(
+        delete(WebAuthnChallenge).where(
+            or_(
+                WebAuthnChallenge.challenge_id == challenge_id,
+                WebAuthnChallenge.created_at < last_valid,
+            )
+        )
+    )
+    session.commit()
+    if challenge.created_at < last_valid:
+        return jsonify(error="Challenge expired"), 401
+
+    credential = parse_authentication_credential_json(credential)
+    saved_credential = session.scalar(
+        select(WebAuthnCredential).where(
+            WebAuthnCredential.credential_id == credential.raw_id,
+            WebAuthnCredential.user_id == user.id,
+        )
+    )
+    if saved_credential is None:
+        return jsonify(error="Credential is not registered"), 401
+
+    try:
+        verification = webauthn.verify_authentication_response(
+            credential=credential,
+            expected_challenge=challenge.challenge,
+            expected_rp_id=current_app.config["DOMAIN"],
+            expected_origin=current_app.config["FRONTEND_URL"],
+            credential_public_key=saved_credential.credential_public_key,
+            credential_current_sign_count=saved_credential.sign_count,
+        )
+    except Exception as e:
+        return jsonify(error=e.args[0]), 401
+
+    saved_credential.sign_count = verification.new_sign_count
+    saved_credential.device_type = verification.credential_device_type
+    saved_credential.backed_up = verification.credential_backed_up
+    saved_credential.last_used = now
+    challenge.consumed_at = now
+    session.commit()
+    return _tokens(user)
 
 
 @auth_bp.get("/google/start")
