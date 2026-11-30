@@ -1,23 +1,3 @@
-function base64urlToBuffer(value: string): ArrayBuffer {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-
-function bufferToBase64url(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
 export interface PublicKeyCredentialDescriptorJSON {
   id: string;
   type: PublicKeyCredentialType;
@@ -48,15 +28,6 @@ export interface WebAuthnAuthenticationOptionsJSON {
   userVerification?: UserVerificationRequirement;
 }
 
-function mapDescriptors(
-  descriptors?: PublicKeyCredentialDescriptorJSON[],
-): PublicKeyCredentialDescriptor[] | undefined {
-  return descriptors?.map((item) => ({
-    ...item,
-    id: base64urlToBuffer(item.id),
-  }));
-}
-
 export function isWebAuthnSupported(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -85,81 +56,32 @@ export function webAuthnErrorMessage(error: unknown): string {
 
 export async function createWebAuthnCredential(
   options: WebAuthnRegistrationOptionsJSON,
-): Promise<Record<string, unknown>> {
+): Promise<RegistrationResponseJSON> {
   if (!isWebAuthnSupported()) {
     throw new Error("WebAuthn is not supported in this browser.");
   }
 
-  const publicKey: PublicKeyCredentialCreationOptions = {
-    rp: options.rp,
-    user: {
-      ...options.user,
-      id: base64urlToBuffer(options.user.id),
-    },
-    challenge: base64urlToBuffer(options.challenge),
-    pubKeyCredParams: options.pubKeyCredParams,
-    timeout: options.timeout,
-    excludeCredentials: mapDescriptors(options.excludeCredentials),
-    authenticatorSelection: options.authenticatorSelection,
-    attestation: options.attestation,
-  };
-
-  const credential = await navigator.credentials.create({ publicKey });
+  const createOptions = PublicKeyCredential.parseCreationOptionsFromJSON(options);
+  const credential = await navigator.credentials.create({ publicKey: createOptions });
   if (!(credential instanceof PublicKeyCredential)) {
     throw new Error("No credential returned by authenticator.");
   }
 
-  const response = credential.response as AuthenticatorAttestationResponse;
-  const transports =
-    typeof response.getTransports === "function" ? response.getTransports() : undefined;
-
-  return {
-    id: credential.id,
-    rawId: bufferToBase64url(credential.rawId),
-    type: credential.type,
-    authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
-    clientExtensionResults: credential.getClientExtensionResults(),
-    response: {
-      clientDataJSON: bufferToBase64url(response.clientDataJSON),
-      attestationObject: bufferToBase64url(response.attestationObject),
-      ...(transports ? { transports } : {}),
-    },
-  };
+  return credential.toJSON() as RegistrationResponseJSON;
 }
 
 export async function getWebAuthnCredential(
   options: WebAuthnAuthenticationOptionsJSON,
-): Promise<Record<string, unknown>> {
+): Promise<AuthenticationResponseJSON> {
   if (!isWebAuthnSupported()) {
     throw new Error("WebAuthn is not supported in this browser.");
   }
 
-  const publicKey: PublicKeyCredentialRequestOptions = {
-    challenge: base64urlToBuffer(options.challenge),
-    timeout: options.timeout,
-    rpId: options.rpId,
-    allowCredentials: mapDescriptors(options.allowCredentials),
-    userVerification: options.userVerification,
-  };
-
-  const credential = await navigator.credentials.get({ publicKey });
+  const authenticationOptions = PublicKeyCredential.parseRequestOptionsFromJSON(options);
+  const credential = await navigator.credentials.get({ publicKey: authenticationOptions });
   if (!(credential instanceof PublicKeyCredential)) {
     throw new Error("No credential returned by authenticator.");
   }
 
-  const response = credential.response as AuthenticatorAssertionResponse;
-
-  return {
-    id: credential.id,
-    rawId: bufferToBase64url(credential.rawId),
-    type: credential.type,
-    authenticatorAttachment: credential.authenticatorAttachment ?? undefined,
-    clientExtensionResults: credential.getClientExtensionResults(),
-    response: {
-      clientDataJSON: bufferToBase64url(response.clientDataJSON),
-      authenticatorData: bufferToBase64url(response.authenticatorData),
-      signature: bufferToBase64url(response.signature),
-      userHandle: response.userHandle ? bufferToBase64url(response.userHandle) : null,
-    },
-  };
+  return credential.toJSON() as AuthenticationResponseJSON;
 }
