@@ -79,7 +79,9 @@ class User(Base):
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
-    webauthn_credentials: Mapped[list["WebAuthnCredential"]] = relationship()
+    webauthn_credentials: Mapped[list["WebAuthnCredential"]] = relationship(
+    cascade="all, delete-orphan", passive_deletes=True
+    )
 
     totp_last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
     

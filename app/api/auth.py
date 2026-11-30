@@ -4,6 +4,7 @@ import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone, UTC
+from urllib import response
 from uuid import UUID
 
 import click
@@ -744,11 +745,15 @@ def google_start():
 
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
+    browser_binding = secrets.token_urlsafe(32)
+    code_verifier = secrets.token_urlsafe(64)
     session = get_session()
     session.add(
         OAuthState(
             state_hash=hash_auth_value(state),
             nonce_hash=hash_auth_value(nonce),
+            browser_binding_hash=hash_auth_value(browser_binding),
+            code_verifier=code_verifier,
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
     )
@@ -759,13 +764,28 @@ def google_start():
         client_secret=client_secret,
         redirect_uri=redirect_uri,
         scope=["openid", "email", "profile"],
+        code_challenge_method="S256",
     )
     authorization_url, _ = google.create_authorization_url(
         "https://accounts.google.com/o/oauth2/v2/auth",
         state=state,
         nonce=nonce,
+        code_verifier=code_verifier,
     )
-    return redirect(authorization_url)
+    response = redirect(authorization_url)
+
+  
+    response.set_cookie(
+        key=f"oauth_tx_{state}",
+        value=browser_binding,
+        max_age=600,
+        httponly=True,
+        secure=True,
+        samesite="Lax",
+        path="/",
+    )
+
+    return response
 
 
 @auth_bp.get("/google/callback")
@@ -788,15 +808,29 @@ def google_callback():
     if oauth_state is None:
         return _oauth_error("invalid_state")
 
+    cookie_name = f"oauth_tx_{state}"
+    browser_binding = request.cookies.get(cookie_name)
+
+    if (
+        not browser_binding
+        or not hmac.compare_digest(
+        oauth_state.browser_binding_hash,
+        hash_auth_value(browser_binding),
+        )
+    ):
+        return _oauth_error("invalid_state")
+
     google = OAuth2Session(
         client_id=current_app.config["GOOGLE_CLIENT_ID"],
         client_secret=current_app.config["GOOGLE_CLIENT_SECRET"],
         redirect_uri=current_app.config["GOOGLE_REDIRECT_URI"],
+        code_challenge_method="S256",
     )
     try:
         token = google.fetch_token(
             "https://oauth2.googleapis.com/token",
             authorization_response=request.url,
+            code_verifier=oauth_state.code_verifier,
         )
         claims = id_token.verify_oauth2_token(
             token["id_token"],
@@ -853,9 +887,18 @@ def google_callback():
         )
     )
     session.commit()
-    return redirect(
-        f"{current_app.config['FRONTEND_URL']}/oauth/callback?code={exchange_code}"
+    response = redirect(
+    f"{current_app.config['FRONTEND_URL']}/oauth/callback?code={exchange_code}")
+
+    response.delete_cookie(
+        cookie_name,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="Lax",
     )
+
+    return response
 
 
 @auth_bp.post("/google/exchange")
