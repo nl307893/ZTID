@@ -1,8 +1,17 @@
 import axios from "axios";
 
 import { clearTokens, readTokens, writeTokens } from "../auth/storage";
-import type { TokenPair } from "../types";
-import { API_ORIGIN } from "./client";
+import type {
+  WebAuthnAuthenticationOptionsJSON,
+  WebAuthnRegistrationOptionsJSON,
+} from "../auth/webauthn";
+import type {
+  MfaMethod,
+  ReauthInput,
+  TokenPair,
+  WebAuthnCredentialItem,
+} from "../types";
+import { api, API_ORIGIN } from "./client";
 
 export interface RegisterInput {
   email: string;
@@ -14,6 +23,7 @@ export interface RegisterInput {
 export interface MfaChallenge {
   mfa_required: true;
   challenge_id: string;
+  methods?: MfaMethod[];
 }
 
 export type LoginResult = TokenPair | MfaChallenge;
@@ -41,6 +51,30 @@ export async function verifyMfa(
   return response.data;
 }
 
+export async function getWebAuthnLoginOptions(challenge_id: string): Promise<{
+  webauthn_challenge_id: string;
+  options: WebAuthnAuthenticationOptionsJSON;
+}> {
+  const response = await axios.post<{
+    webauthn_challenge_id: string;
+    options: WebAuthnAuthenticationOptionsJSON;
+  }>(`${API_ORIGIN}/api/auth/login/mfa/webauthn/options`, { challenge_id });
+  return response.data;
+}
+
+export async function verifyWebAuthnMfa(
+  challenge_id: string,
+  webauthn_challenge_id: string,
+  credential: Record<string, unknown>,
+): Promise<TokenPair> {
+  const response = await axios.post<TokenPair>(
+    `${API_ORIGIN}/api/auth/login/mfa/webauthn`,
+    { challenge_id, webauthn_challenge_id, credential },
+  );
+  writeTokens(response.data);
+  return response.data;
+}
+
 export async function exchangeGoogleCode(code: string): Promise<TokenPair | MfaChallenge> {
   const response = await axios.post<TokenPair | MfaChallenge>(
     `${API_ORIGIN}/api/auth/google/exchange`,
@@ -52,45 +86,93 @@ export async function exchangeGoogleCode(code: string): Promise<TokenPair | MfaC
   return response.data;
 }
 
-export async function setupTotp(): Promise<{
+export async function setupTotp(reauth?: ReauthInput): Promise<{
   secret: string;
   provisioning_uri: string;
 }> {
-  const response = await apiAuthPost<{
+  const response = await api.post<{
     secret: string;
     provisioning_uri: string;
-  }>("/mfa/totp/setup", {});
-  return response;
+  }>("/auth/mfa/totp/setup", reauth ?? {});
+  return response.data;
 }
 
-export async function confirmTotp(code: string): Promise<{ recovery_codes: string[] }> {
-  return apiAuthPost<{ recovery_codes: string[] }>("/mfa/totp/confirm", { code });
+export async function confirmTotp(
+  code: string,
+): Promise<{ recovery_codes: string[] | null }> {
+  const response = await api.post<{ recovery_codes: string[] | null }>(
+    "/auth/mfa/totp/confirm",
+    { code },
+  );
+  return response.data;
 }
 
-export async function disableTotp(
-  password?: string,
-  code?: string,
-): Promise<void> {
-  await axios({
-    method: "post",
-    url: `${API_ORIGIN}/api/auth/mfa/totp/disable`,
-    data: { password, code },
-    headers: authorizationHeaders(),
-  });
+export async function disableTotp(reauth: ReauthInput): Promise<void> {
+  await api.post("/auth/mfa/totp/disable", reauth);
 }
 
-async function apiAuthPost<T>(path: string, data: object): Promise<T> {
-  const tokens = readTokens();
-  if (!tokens) throw new Error("Authentication required");
-  const response = await axios.post<T>(`${API_ORIGIN}/api/auth${path}`, data, {
-    headers: { Authorization: `Bearer ${tokens.access_token}` },
+export async function listWebAuthnCredentials(): Promise<{
+  credentials: WebAuthnCredentialItem[];
+  totp_enabled: boolean;
+}> {
+  const response = await api.get<{
+    credentials: WebAuthnCredentialItem[];
+    totp_enabled: boolean;
+  }>("/auth/mfa/webauthn");
+  return response.data;
+}
+
+export async function getWebAuthnRegisterOptions(reauth?: ReauthInput): Promise<{
+  webauthn_challenge_id: string;
+  options: WebAuthnRegistrationOptionsJSON;
+}> {
+  const response = await api.post<{
+    webauthn_challenge_id: string;
+    options: WebAuthnRegistrationOptionsJSON;
+  }>("/auth/mfa/webauthn/options", reauth ?? {});
+  return response.data;
+}
+
+export async function registerWebAuthnCredential(
+  webauthn_challenge_id: string,
+  credential: Record<string, unknown>,
+  name?: string,
+): Promise<{
+  recovery_codes: string[] | null;
+  credential: WebAuthnCredentialItem;
+}> {
+  const trimmedName = name?.trim();
+  const response = await api.post<{
+    recovery_codes: string[] | null;
+    credential: WebAuthnCredentialItem;
+  }>("/auth/mfa/webauthn", {
+    webauthn_challenge_id,
+    credential,
+    ...(trimmedName ? { name: trimmedName } : {}),
   });
   return response.data;
 }
 
-function authorizationHeaders(): Record<string, string> {
-  const tokens = readTokens();
-  return tokens ? { Authorization: `Bearer ${tokens.access_token}` } : {};
+export async function renameWebAuthnCredential(
+  credentialId: string,
+  name: string,
+): Promise<{ credential: WebAuthnCredentialItem }> {
+  const response = await api.patch<{ credential: WebAuthnCredentialItem }>(
+    `/auth/mfa/webauthn/${encodeURIComponent(credentialId)}`,
+    { name },
+  );
+  return response.data;
+}
+
+export async function deleteWebAuthnCredential(
+  credentialId: string,
+  reauth: ReauthInput,
+): Promise<{ deleted: boolean; mfa_disabled: boolean }> {
+  const response = await api.delete<{ deleted: boolean; mfa_disabled: boolean }>(
+    `/auth/mfa/webauthn/${encodeURIComponent(credentialId)}`,
+    { data: reauth },
+  );
+  return response.data;
 }
 
 export async function register(input: RegisterInput): Promise<TokenPair> {

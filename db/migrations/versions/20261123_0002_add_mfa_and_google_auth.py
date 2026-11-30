@@ -12,7 +12,8 @@ depends_on = None
 def upgrade() -> None:
     op.execute("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL")
     op.execute("ALTER TABLE users ADD COLUMN totp_secret_encrypted TEXT")
-    op.execute("ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE")
+    # mfa_enabled -> totp_enabled
+    op.execute("ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT FALSE")
     op.execute("ALTER TABLE users ADD COLUMN mfa_enabled_at TIMESTAMPTZ")
     op.execute("ALTER TABLE users ADD COLUMN google_subject TEXT")
     op.execute("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'")
@@ -73,7 +74,8 @@ def downgrade() -> None:
     op.execute("ALTER TABLE users DROP COLUMN IF EXISTS auth_provider")
     op.execute("ALTER TABLE users DROP COLUMN IF EXISTS google_subject")
     op.execute("ALTER TABLE users DROP COLUMN IF EXISTS mfa_enabled_at")
-    op.execute("ALTER TABLE users DROP COLUMN IF EXISTS mfa_enabled")
+    # mfa_enabled -> totp_enabled
+    op.execute("ALTER TABLE users DROP COLUMN IF EXISTS totp_enabled")
     op.execute("ALTER TABLE users DROP COLUMN IF EXISTS totp_secret_encrypted")
     op.execute("UPDATE users SET password_hash = '' WHERE password_hash IS NULL")
     op.execute("ALTER TABLE users ALTER COLUMN password_hash SET NOT NULL")

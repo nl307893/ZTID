@@ -1,5 +1,21 @@
 export type Role = "client" | "technician";
 
+export type MfaMethod = "totp" | "webauthn";
+
+export interface ReauthInput {
+  password?: string;
+  code?: string;
+}
+
+export interface WebAuthnCredentialItem {
+  id: string;
+  name: string;
+  device_type: string | null;
+  backed_up: boolean;
+  transports: string[];
+  last_used: string | null;
+}
+
 export type TicketStatus =
   | "new"
   | "instatus"

@@ -143,8 +143,48 @@ textarea {
   color: #fff;
 }
 
+.button.secondary {
+  background: #e7eef6;
+  color: #142033;
+}
+
 .button.danger {
   background: #9d2c2c;
+}
+
+.button-sm {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.9rem;
+}
+
+.key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.key-item {
+  border: 1px solid #d9e0ea;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.key-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.key-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .danger-card {

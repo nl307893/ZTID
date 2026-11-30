@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, String, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, Enum, Integer, String, Uuid, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -13,6 +14,7 @@ from .enums import UserRole
 if TYPE_CHECKING:
     from .refresh_token import RefreshToken
     from .ticket import Ticket
+    from .webauthn import WebAuthnCredential
 
 
 class User(Base):
@@ -42,7 +44,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     totp_secret_encrypted: Mapped[str | None] = mapped_column(String(255))
-    mfa_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
+    totp_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
     mfa_enabled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
@@ -77,3 +79,14 @@ class User(Base):
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    webauthn_credentials: Mapped[list["WebAuthnCredential"]] = relationship()
+
+    totp_last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    
+    @property
+    def mfa_enabled(self) -> bool:
+        return self.totp_enabled or bool(self.webauthn_credentials)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
