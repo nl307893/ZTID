@@ -26,8 +26,8 @@ Na Windows wymagany jest PowerShell, jeśli chcesz uruchomić aplikację jedną 
 Sklonuj repozytorium i przejdź do jego katalogu:
 
 ```powershell
-git clone https://github.com/nl307893/DevSecOps.git
-cd DevSecOps
+git clone https://github.com/nl307893/ZTID.git
+cd ZTID
 ```
 
 Utwórz lokalną konfigurację:

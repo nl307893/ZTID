@@ -21,6 +21,11 @@ interface AuthState {
   profile: UserProfile | null;
   login: (email: string, password: string) => Promise<UserProfile | MfaChallenge>;
   loginWithMfa: (challengeId: string, code: string) => Promise<UserProfile>;
+  loginWithWebAuthn: (
+    challengeId: string,
+    webauthnChallengeId: string,
+    credential: Record<string, unknown>,
+  ) => Promise<UserProfile>;
   exchangeGoogleCode: (code: string) => Promise<UserProfile | MfaChallenge>;
   register: (input: RegisterInput) => Promise<UserProfile>;
   logout: () => Promise<void>;
@@ -83,6 +88,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async loginWithMfa(challengeId, code) {
       await authApi.verifyMfa(challengeId, code);
+      return loadProfile();
+    },
+    async loginWithWebAuthn(challengeId, webauthnChallengeId, credential) {
+      await authApi.verifyWebAuthnMfa(challengeId, webauthnChallengeId, credential);
       return loadProfile();
     },
     async exchangeGoogleCode(code) {

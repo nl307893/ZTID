@@ -1,22 +1,42 @@
+import axios from "axios";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
+import { getWebAuthnLoginOptions } from "../api/auth";
 import { apiErrorMessage, API_ORIGIN } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { homePath } from "../auth/jwt";
+import {
+  getWebAuthnCredential,
+  isWebAuthnSupported,
+  webAuthnErrorMessage,
+} from "../auth/webauthn";
+import type { MfaMethod } from "../types";
+
+interface LoginLocationState {
+  challengeId?: string;
+  methods?: MfaMethod[];
+}
 
 export function LoginPage() {
-  const { login, loginWithMfa } = useAuth();
+  const { login, loginWithMfa, loginWithWebAuthn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const locationState = location.state as LoginLocationState | null;
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [challengeId, setChallengeId] = useState(
-    (location.state as { challengeId?: string } | null)?.challengeId ?? "",
+  const [challengeId, setChallengeId] = useState(locationState?.challengeId ?? "");
+  const [mfaMethods, setMfaMethods] = useState<MfaMethod[]>(
+    locationState?.methods ?? ["totp"],
   );
   const [mfaCode, setMfaCode] = useState("");
+
+  const hasWebAuthn = mfaMethods.includes("webauthn");
+  const hasTotp = mfaMethods.includes("totp");
+  const webAuthnSupported = isWebAuthnSupported();
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -26,11 +46,11 @@ export function LoginPage() {
       const result = await login(email, password);
       if ("mfa_required" in result) {
         setChallengeId(result.challenge_id);
+        setMfaMethods(result.methods ?? ["totp"]);
         setPending(false);
         return;
       }
-      const profile = result;
-      navigate(homePath(profile.role));
+      navigate(homePath(result.role));
     } catch (submitError) {
       setError(apiErrorMessage(submitError));
     } finally {
@@ -52,15 +72,69 @@ export function LoginPage() {
     }
   }
 
+  async function handleWebAuthnMfa() {
+    setError("");
+    setPending(true);
+    try {
+      const { webauthn_challenge_id, options } =
+        await getWebAuthnLoginOptions(challengeId);
+      const credential = await getWebAuthnCredential(options);
+      const profile = await loginWithWebAuthn(
+        challengeId,
+        webauthn_challenge_id,
+        credential,
+      );
+      navigate(homePath(profile.role));
+    } catch (submitError) {
+      setError(
+        axios.isAxiosError(submitError)
+          ? apiErrorMessage(submitError)
+          : webAuthnErrorMessage(submitError),
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function resetMfaStep() {
+    setChallengeId("");
+    setMfaCode("");
+    setError("");
+  }
+
+  const mfaPrompt =
+    hasWebAuthn && hasTotp
+      ? "Use your security key, or enter a 6-digit authenticator code or recovery code."
+      : hasWebAuthn
+        ? "Use your security key, or enter a recovery code."
+        : "Enter the 6-digit code from your authenticator app or a recovery code.";
+
   return (
     <main className="auth-layout">
       <form className="card stack" onSubmit={challengeId ? handleMfaSubmit : handleSubmit}>
         <h1>Sign in</h1>
         {challengeId ? (
           <>
-            <p>Enter the 6-digit code from your authenticator app or a recovery code.</p>
+            <p>{mfaPrompt}</p>
+            {hasWebAuthn && (
+              <div className="stack">
+                <button
+                  className="button"
+                  type="button"
+                  disabled={pending || !webAuthnSupported}
+                  onClick={handleWebAuthnMfa}
+                >
+                  {pending ? "Waiting for security key…" : "Use security key"}
+                </button>
+                {!webAuthnSupported && (
+                  <p className="muted">
+                    Security keys are not supported in this browser. Use a recovery code instead.
+                  </p>
+                )}
+              </div>
+            )}
             <label>
-              Verification code
+              {hasTotp ? "Verification code" : "Recovery code"}
               <input
                 value={mfaCode}
                 onChange={(event) => setMfaCode(event.target.value)}
@@ -71,32 +145,50 @@ export function LoginPage() {
           </>
         ) : (
           <>
-        <label>
-          Email
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-            autoComplete="username"
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-            autoComplete="current-password"
-          />
-        </label>
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+                autoComplete="username"
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                autoComplete="current-password"
+              />
+            </label>
           </>
         )}
         {error && <p className="error">{error}</p>}
-        <button className="button" type="submit" disabled={pending}>
-          {pending ? "Signing in…" : challengeId ? "Verify" : "Sign in"}
-        </button>
+        <div className="button-row">
+          <button className="button" type="submit" disabled={pending}>
+            {pending
+              ? "Signing in…"
+              : challengeId
+                ? hasTotp
+                  ? "Verify code"
+                  : "Verify recovery code"
+                : "Sign in"}
+          </button>
+          {challengeId && (
+            <button
+              className="button secondary"
+              type="button"
+              disabled={pending}
+              onClick={resetMfaStep}
+            >
+              Back
+            </button>
+          )}
+        </div>
         {!challengeId && (
           <a className="button" href={`${API_ORIGIN}/api/auth/google/start`}>
             Continue with Google

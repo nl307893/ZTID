@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, String, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, Enum, Integer, String, Uuid, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -81,9 +81,11 @@ class User(Base):
     )
     webauthn_credentials: Mapped[list["WebAuthnCredential"]] = relationship()
 
-    @hybrid_property
+    totp_last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    
+    @property
     def mfa_enabled(self) -> bool:
-        return len(self.webauthn_credentials) != 0
+        return self.totp_enabled or bool(self.webauthn_credentials)
 
     @property
     def full_name(self) -> str:

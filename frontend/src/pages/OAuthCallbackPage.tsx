@@ -22,7 +22,7 @@ export function OAuthCallbackPage() {
         if ("mfa_required" in result) {
           navigate("/login", {
             replace: true,
-            state: { challengeId: result.challenge_id },
+            state: { challengeId: result.challenge_id, methods: result.methods },
           });
           return;
         }

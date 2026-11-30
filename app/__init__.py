@@ -34,6 +34,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         INIT_DB=True,
         DATABASE_URL=os.getenv("DATABASE_URL"),
         ALEMBIC_CONFIG=str(Path(__file__).resolve().parent.parent / "alembic.ini"),
+        DOMAIN=os.getenv("DOMAIN", "localhost"),
     )
     if test_config is not None:
         app.config.update(test_config)
