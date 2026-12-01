@@ -40,15 +40,17 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from app.auth.password import (
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
 from app.auth.service import (
     create_access_token,
     create_refresh_token,
-    hash_password,
-    needs_rehash,
     revoke_refresh_token,
     revoke_all_refresh_tokens,
     rotate_refresh_token,
-    verify_password,
 )
 from app.auth.decorators import login_required
 from app.api.ticket_helpers import current_user_id
