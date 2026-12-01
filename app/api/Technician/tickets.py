@@ -18,7 +18,6 @@ from ..ticket_helpers import (
     current_user_id,
     serialize_comment,
     serialize_ticket,
-    user_display_name,
     validate_comment_content,
 )
 
@@ -103,16 +102,10 @@ def get_ticket_history(ticket_id: UUID):
         [
             {
                 "id": str(entry.id),
-                "old_status": (
-                    entry.old_status.value if entry.old_status else None
-                ),
-                "new_status": entry.new_status.value,
-                "changed_by": user_display_name(entry.changed_by_user),
-                "changed_at": (
-                    entry.changed_at.isoformat()
-                    if entry.changed_at
-                    else None
-                ),
+                "old_status": entry.old_status,
+                "new_status": entry.new_status,
+                "changed_by": entry.changed_by_user.display_name,
+                "changed_at": entry.changed_at,
             }
             for entry in history
         ]

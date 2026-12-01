@@ -10,17 +10,16 @@ from flask import current_app
 from sqlalchemy import select, update
 
 from app.database import get_session
-from app.models import RefreshToken, User
-from .password import hash_password, needs_rehash, verify_password
+from app.models import RefreshToken, User, UserRole
 
 
-def create_access_token(user_id: UUID, role: str) -> str:
+def create_access_token(user_id: UUID, role: UserRole) -> str:
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(
         minutes=current_app.config["JWT_ACCESS_MINUTES"]
     )
     return jwt.encode(
-        {"sub": str(user_id), "role": role, "type": "access",
+        {"sub": str(user_id), "role": role.value, "type": "access",
          "iat": now, "exp": expires_at},
         current_app.config["SECRET_KEY"],
         algorithm="HS256",
@@ -59,7 +58,7 @@ def decode_access_token(token: str) -> dict:
     return payload
 
 
-def rotate_refresh_token(token: str) -> tuple[dict, str]:
+def rotate_refresh_token(token: str) -> tuple[User, str]:
     token_hash = _hash_refresh_token(token)
     session = get_session()
     refresh_token = session.scalar(
@@ -91,7 +90,7 @@ def revoke_refresh_token(token: str) -> None:
     if refresh_token is not None:
         refresh_token.revoked_at = datetime.now(timezone.utc)
         session.commit()
-        
+
 def revoke_all_refresh_tokens(user_id) -> None:
     get_session().execute(
         update(RefreshToken)

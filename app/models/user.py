@@ -84,11 +84,17 @@ class User(Base):
     )
 
     totp_last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    
+
     @property
     def mfa_enabled(self) -> bool:
         return self.totp_enabled or bool(self.webauthn_credentials)
 
     @property
-    def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}"
+    def full_name(self) -> str | None:
+        if self.first_name and self.last_name:
+            return f"{self.first_name} {self.last_name}"
+        return None
+
+    @property
+    def display_name(self) -> str:
+        return self.full_name or self.email

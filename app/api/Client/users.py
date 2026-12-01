@@ -9,7 +9,7 @@ from app.auth.password import hash_password, verify_password
 from app.auth.password_policy import password_policy_error
 from app.database import get_session
 from app.models import User
-from ..ticket_helpers import current_user_id, user_display_name
+from ..ticket_helpers import current_user_id
 
 
 users_bp = Blueprint("users", __name__)
@@ -152,8 +152,8 @@ def _serialize_user(user: User):
         id=str(user.id),
         first_name=user.first_name,
         last_name=user.last_name,
-        display_name=user_display_name(user),
+        display_name=user.display_name,
         email=user.email,
-        role=user.role.value,
+        role=user.role,
         mfa_enabled=user.mfa_enabled,
     )

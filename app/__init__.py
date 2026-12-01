@@ -1,14 +1,17 @@
+import enum
 import os
+from datetime import date
 from pathlib import Path
+from typing import Any, override
 
-from flask import Flask
-from flask_cors import CORS
 from dotenv import load_dotenv
+from flask import Flask
+from flask.json.provider import DefaultJSONProvider
+from flask_cors import CORS
 
 from .api import api_bp
 from .database import init_app
 from .extensions import limiter
-
 
 load_dotenv()
 
@@ -39,6 +42,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config is not None:
         app.config.update(test_config)
 
+    app.json = CustomJSONProvider(app)
     limiter.init_app(app)
     init_app(app)
     app.register_blueprint(api_bp)
@@ -55,3 +59,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
 
     return app
+
+
+class CustomJSONProvider(DefaultJSONProvider):
+    @override
+    @staticmethod
+    def default(o: Any) -> Any:
+        # Convert date and datetime to ISO 8601 format
+        if isinstance(o, date):
+            return o.isoformat()
+        # Enums as their underlying values
+        if isinstance(o, enum.Enum):
+            return o.value
+        return super(CustomJSONProvider, CustomJSONProvider).default(o)

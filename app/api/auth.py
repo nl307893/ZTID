@@ -4,7 +4,6 @@ import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone, UTC
-from urllib import response
 from uuid import UUID
 
 import click
@@ -34,7 +33,6 @@ from webauthn.helpers.exceptions import (
 from webauthn.helpers.structs import (
     AuthenticatorAttachment,
     AuthenticatorSelectionCriteria,
-    AuthenticatorTransport,
     AttestationConveyancePreference,
     PublicKeyCredentialDescriptor,
     PublicKeyCredentialHint,
@@ -420,7 +418,7 @@ def mfa_webauthn_create_options() -> ResponseReturnValue:
         rp_name="Service desk",
         user_name=user.email,
         user_id=user.id.bytes,  # py_webauthn wants bytes; user.id is a UUID
-        user_display_name=user.full_name,
+        user_display_name=user.display_name,
         attestation=AttestationConveyancePreference.INDIRECT,
         authenticator_selection=AuthenticatorSelectionCriteria(
             authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
@@ -945,7 +943,7 @@ def refresh():
     except ValueError:
         return jsonify(error="Invalid refresh token"), 401
     return jsonify(
-        access_token=create_access_token(row.id, row.role.value),
+        access_token=create_access_token(row.id, row.role),
         refresh_token=new_refresh_token,
         token_type="Bearer",
     )
@@ -1299,20 +1297,10 @@ def _consume_webauthn_challenge(
     return row.challenge
 
 
-def _transports(raw) -> list[AuthenticatorTransport] | None:
-    transports = []
-    for value in raw or []:
-        try:
-            transports.append(AuthenticatorTransport(value))
-        except ValueError:
-            continue
-    return transports or None
-
-
 def _descriptor(credential: WebAuthnCredential) -> PublicKeyCredentialDescriptor:
     return PublicKeyCredentialDescriptor(
         id=credential.credential_id,
-        transports=_transports(credential.transports),
+        transports=credential.transports or [],
     )
 
 
@@ -1345,10 +1333,10 @@ def _serialize_credential(credential: WebAuthnCredential) -> dict:
     return {
         "id": bytes_to_base64url(credential.credential_id),
         "name": credential.name,
-        "device_type": getattr(credential.device_type, "value", credential.device_type),
+        "device_type": credential.device_type,
         "backed_up": credential.backed_up,
-        "transports": [getattr(t, "value", t) for t in (credential.transports or [])],
-        "last_used": credential.last_used.isoformat() if credential.last_used else None,
+        "transports": credential.transports or [],
+        "last_used": credential.last_used,
     }
 
 
@@ -1363,7 +1351,7 @@ def _oauth_error(reason: str):
 
 def _tokens(user: User) -> tuple:
     return jsonify(
-        access_token=create_access_token(user.id, user.role.value),
+        access_token=create_access_token(user.id, user.role),
         refresh_token=create_refresh_token(user.id),
         token_type="Bearer",
     )
