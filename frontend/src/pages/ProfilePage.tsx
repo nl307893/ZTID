@@ -571,7 +571,7 @@ export function ProfilePage() {
                             />
                           </label>
                           <label>
-                            Or TOTP / recovery code
+                            Or {totpEnabled && "TOTP /"} recovery code
                             <input
                               value={deleteKeyCode}
                               onChange={(event) => setDeleteKeyCode(event.target.value)}
@@ -622,7 +622,7 @@ export function ProfilePage() {
                       />
                     </label>
                     <label>
-                      Or TOTP / recovery code
+                      Or {totpEnabled && "TOTP /"} recovery code
                       <input
                         value={keySetupCode}
                         onChange={(event) => setKeySetupCode(event.target.value)}
