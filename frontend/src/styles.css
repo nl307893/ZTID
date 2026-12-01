@@ -181,6 +181,12 @@ textarea {
   flex-wrap: wrap;
 }
 
+.key-icon {
+  height: 1rem;
+  vertical-align: middle;
+  margin-right: 0.3rem;
+}
+
 .key-actions {
   display: flex;
   gap: 0.5rem;

@@ -2,6 +2,17 @@ export type Role = "client" | "technician";
 
 export type MfaMethod = "totp" | "webauthn";
 
+export type AuthenticatorTransport =
+  | "usb"
+  | "nfc"
+  | "ble"
+  | "smart-card"
+  | "internal"
+  | "cable"
+  | "hybrid";
+
+export type CredentialDeviceType = "single_device" | "multi_device";
+
 export interface ReauthInput {
   password?: string;
   code?: string;
@@ -10,10 +21,12 @@ export interface ReauthInput {
 export interface WebAuthnCredentialItem {
   id: string;
   name: string;
-  device_type: string | null;
+  device_type: CredentialDeviceType | null;
   backed_up: boolean;
-  transports: string[];
+  transports: AuthenticatorTransport[];
   last_used: string | null;
+  registered_at: string;
+  aaguid: string;
 }
 
 export type TicketStatus =

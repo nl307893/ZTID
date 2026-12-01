@@ -114,10 +114,12 @@ export async function disableTotp(reauth: ReauthInput): Promise<void> {
 export async function listWebAuthnCredentials(): Promise<{
   credentials: WebAuthnCredentialItem[];
   totp_enabled: boolean;
+  icons: Record<string, string>;
 }> {
   const response = await api.get<{
     credentials: WebAuthnCredentialItem[];
     totp_enabled: boolean;
+    icons: Record<string, string>;
   }>("/auth/mfa/webauthn");
   return response.data;
 }

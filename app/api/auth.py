@@ -545,9 +545,15 @@ def mfa_webauthn_list() -> ResponseReturnValue:
     if user is None:
         return _error("User not found", 404)
     credentials = _user_credentials(session, user.id)
+    icons = session.execute(
+        select(WebAuthnCredential.aaguid, KnownAuthenticators.icon)
+        .where(WebAuthnCredential.user_id == user.id, KnownAuthenticators.icon != None)
+        .distinct()
+    )
     return jsonify(
         credentials=[_serialize_credential(c) for c in credentials],
         totp_enabled=user.totp_enabled is True,
+        icons={str(aaguid): icon for aaguid, icon in icons},
     )
 
 
@@ -1339,6 +1345,8 @@ def _serialize_credential(credential: WebAuthnCredential) -> dict:
         "backed_up": credential.backed_up,
         "transports": credential.transports or [],
         "last_used": credential.last_used,
+        "registered_at": credential.registered_at,
+        "aaguid": str(credential.aaguid),
     }
 
 

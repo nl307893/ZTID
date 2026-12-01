@@ -22,6 +22,7 @@ import {
   webAuthnErrorMessage,
 } from "../auth/webauthn";
 import { formatWhen, type ReauthInput, type WebAuthnCredentialItem } from "../types";
+import { DateTime } from "../components/DateTime";
 
 function buildReauth(password: string, code: string): ReauthInput {
   return {
@@ -48,6 +49,7 @@ export function ProfilePage() {
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [securityKeys, setSecurityKeys] = useState<WebAuthnCredentialItem[]>([]);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [fidoIcons, setFidoIcons] = useState<Record<string, string>>({});
 
   // TOTP setup / disable
   const [totpSetupPassword, setTotpSetupPassword] = useState("");
@@ -79,6 +81,7 @@ export function ProfilePage() {
         setSecurityKeys(data.credentials);
         setTotpEnabled(data.totp_enabled);
         setMfaLoaded(true);
+        setFidoIcons(data.icons)
       })
       .catch((loadError) => {
         if (!active) return;
@@ -481,12 +484,17 @@ export function ProfilePage() {
                     <li key={key.id} className="key-item">
                       <div className="key-item-head">
                         <div>
+                          {fidoIcons[key.aaguid] && (new URL(fidoIcons[key.aaguid]).protocol == "data:")
+                          ? <img src={fidoIcons[key.aaguid]} alt="Authenticator icon" className="key-icon"></img>
+                          : ""}
                           <strong>{key.name}</strong>
                           <p className="muted">
                             {key.last_used
-                              ? `Last used ${formatWhen(key.last_used)}`
+                              ? (<>Last used <DateTime date={key.last_used}></DateTime></>)
                               : "Never used"}
                             {key.backed_up ? " · Backed up" : ""}
+                            <br />
+                            Added <DateTime date={key.registered_at}></DateTime>
                           </p>
                         </div>
                         <div className="key-actions">
