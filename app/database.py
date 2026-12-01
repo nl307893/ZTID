@@ -2,13 +2,12 @@ from alembic import command
 from alembic.config import Config
 from datetime import datetime, timedelta, UTC
 from flask import current_app, g
-from sqlalchemy import Insert, create_engine, update
+from sqlalchemy import create_engine, update
 from sqlalchemy.orm import Session, sessionmaker
 from uuid import UUID
 
 from app.auth.password import hash_password
-from app.models import User, UserRole
-from app.models.webauthn import KnownAuthenticators
+from app.models import KnownAuthenticators, Metadata, User, UserRole
 
 
 def _sqlalchemy_url(database_url: str) -> str:
@@ -64,10 +63,7 @@ def create_user(email: str, password: str) -> UUID:
 
 def update_authenticators() -> None:
     import requests
-    import json
-    import os
     from sqlalchemy.dialects.postgresql import Insert
-    from .models import Metadata, KnownAuthenticators
 
     session = get_session()
     meta = session.get(Metadata, 1)
@@ -84,51 +80,31 @@ def update_authenticators() -> None:
     if meta.fido_cmds_last_check + timedelta(days=30) > now:
         return None
 
-    cache_file = os.path.join(current_app.instance_path, "fido_cache.json")
-    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-
-    headers = {"Accept": "application/json", "User-Agent": "Mozilla/5.0"}
+    headers = {"Accept": "application/json", "User-Agent": "ZTiD Service Desk"}
     data = None
 
     try:
         r = requests.get("https://c-mds.fidoalliance.org/", headers=headers, timeout=15)
-        
+
         if r.status_code == 200:
             data = r.json()
-            with open(cache_file, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-            print("Pomyślnie pobrano i zbuforowano nowe dane FIDO MDS.")
-            
-        elif r.status_code == 429:
-            print("Ostrzeżenie: FIDO MDS zwrócił HTTP 429 (Too Many Requests). Ładuję dane z pliku lokalnego...")
-            if os.path.exists(cache_file):
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            else:
-                print("Błąd: Brak pliku cache z danymi FIDO, a serwer zablokował zapytanie (429).")
-                return None
         else:
-            print(f"Ostrzeżenie: FIDO MDS zwrócił kod {r.status_code}. Próbuję użyć cache...")
-            if os.path.exists(cache_file):
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            else:
-                return None
-
-    except (requests.RequestException, ValueError) as e:
-        print(f"Błąd sieci/sieciowy: {e}. Próbuję wczytać dane z pliku lokalnego...")
-        if os.path.exists(cache_file):
-            with open(cache_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        else:
-            print("Błąd: Brak internetu i brak pliku cache.")
+            current_app.logger.warning(f"FIDO Convenience Metadata Service returned a non-200 response. {r.status_code=}")
             return None
 
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.error(e)
+        return None
+
     if not isinstance(data, dict):
+        current_app.logger.warning("FIDO Convenience Metadata Service returned a response that does not have a top-level object. Ignoring")
         return None
 
     no = data.pop("no", None)
-    if no is not None and no == meta.fido_cmds_no:
+    if no is None:
+        current_app.logger.warning("FIDO Convenience Metadata Service returned a response without 'no'. Ignoring")
+        return None
+    if no == meta.fido_cmds_no:
         return None
 
     authenticators = []
@@ -139,6 +115,7 @@ def update_authenticators() -> None:
             icon: str | None = details.get("icon", details.get("providerLogoLight"))
             authenticators.append({"aaguid": aaguid, "friendly_name": name, "icon": icon})
         except Exception:
+            current_app.logger.error(f"Invalid AAGUID in C-MDS: {aaguid=}")
             continue
 
     if authenticators:
@@ -152,7 +129,7 @@ def update_authenticators() -> None:
     session.execute(
         update(Metadata)
         .where(Metadata.id == 1)
-        .values(fido_cmds_last_check=now, fido_cmds_no=no if no is not None else meta.fido_cmds_no)
+        .values(fido_cmds_last_check=now, fido_cmds_no=no)
     )
     session.commit()
 
