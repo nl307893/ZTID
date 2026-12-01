@@ -118,6 +118,10 @@ textarea {
   resize: vertical;
 }
 
+hr {
+  width: 90%;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
