@@ -23,15 +23,14 @@ class WebAuthnChallenge(Base):
             name="ck_webauthn_challenges_mfa_link",
         ),
         Index("ix_webauthn_challenges_user_purpose_created", "user_id", "purpose", "created_at"),
-        Index("ix_webauthn_challenges_created_at", "created_at"),
     )
 
     challenge_id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     challenge: Mapped[bytes]
     purpose: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        DateTime(timezone=True), index=True, server_default=func.now()
     )
     mfa_challenge_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("mfa_challenges.id", ondelete="CASCADE"), index=True, default=None
@@ -41,7 +40,7 @@ class WebAuthnCredential(Base):
     __tablename__ = "webauthn_credentials"
 
     credential_id: Mapped[bytes] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     credential_public_key: Mapped[bytes]
     sign_count: Mapped[int]
     name: Mapped[str] = mapped_column(String(100))

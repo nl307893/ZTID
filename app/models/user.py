@@ -49,7 +49,7 @@ class User(Base):
         DateTime(timezone=True)
     )
     google_subject: Mapped[str | None] = mapped_column(
-        String(255), unique=True
+        String(255), index=True, unique=True
     )
     auth_provider: Mapped[str] = mapped_column(
         String(32), nullable=False, default="password"
