@@ -20,3 +20,13 @@ class TicketCategory(StrEnum):
     NETWORK = "network"
     ACCESS = "access"
     OTHER = "other"
+
+
+class WebAuthnChallengePurpose(StrEnum):
+    REGISTER = "register"
+    AUTHENTICATE = "authenticate"
+
+
+class WebAuthnCredType(StrEnum):
+    MFA = "mfa"
+    PASSKEY = "passkey"

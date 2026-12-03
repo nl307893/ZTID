@@ -65,11 +65,34 @@ export async function getWebAuthnLoginOptions(challenge_id: string): Promise<{
 export async function verifyWebAuthnMfa(
   challenge_id: string,
   webauthn_challenge_id: string,
-  credential: Record<string, unknown>,
+  credential: AuthenticationResponseJSON,
 ): Promise<TokenPair> {
   const response = await axios.post<TokenPair>(
     `${API_ORIGIN}/api/auth/login/mfa/webauthn`,
     { challenge_id, webauthn_challenge_id, credential },
+  );
+  writeTokens(response.data);
+  return response.data;
+}
+
+export async function getPasskeyLoginOptions(): Promise<{
+  webauthn_challenge_id: string;
+  options: WebAuthnAuthenticationOptionsJSON;
+}> {
+  const response = await axios.post<{
+    webauthn_challenge_id: string;
+    options: WebAuthnAuthenticationOptionsJSON;
+  }>(`${API_ORIGIN}/api/auth/login/webauthn/options`);
+  return response.data;
+}
+
+export async function verifyPasskeyLogin(
+  webauthn_challenge_id: string,
+  credential: AuthenticationResponseJSON,
+): Promise<TokenPair> {
+  const response = await axios.post<TokenPair>(
+    `${API_ORIGIN}/api/auth/login/webauthn`,
+    { webauthn_challenge_id, credential },
   );
   writeTokens(response.data);
   return response.data;
@@ -137,7 +160,7 @@ export async function getWebAuthnRegisterOptions(reauth?: ReauthInput): Promise<
 
 export async function registerWebAuthnCredential(
   webauthn_challenge_id: string,
-  credential: Record<string, unknown>,
+  credential: RegistrationResponseJSON,
   name?: string,
 ): Promise<{
   recovery_codes: string[] | null;
@@ -148,6 +171,36 @@ export async function registerWebAuthnCredential(
     recovery_codes: string[] | null;
     credential: WebAuthnCredentialItem;
   }>("/auth/mfa/webauthn", {
+    webauthn_challenge_id,
+    credential,
+    ...(trimmedName ? { name: trimmedName } : {}),
+  });
+  return response.data;
+}
+
+export async function getPasskeyRegisterOptions(reauth: ReauthInput): Promise<{
+  webauthn_challenge_id: string;
+  options: WebAuthnRegistrationOptionsJSON;
+}> {
+  const response = await api.post<{
+    webauthn_challenge_id: string;
+    options: WebAuthnRegistrationOptionsJSON;
+  }>("/auth/webauthn/login/create/options", reauth);
+  return response.data;
+}
+
+export async function registerPasskeyCredential(
+  webauthn_challenge_id: string,
+  credential: RegistrationResponseJSON,
+  name?: string,
+): Promise<{
+  credential: WebAuthnCredentialItem;
+}> {
+  const trimmedName = name?.trim();
+  const response = await api.post<{
+    recovery_codes: string[] | null;
+    credential: WebAuthnCredentialItem;
+  }>("/auth/webauthn/login/create", {
     webauthn_challenge_id,
     credential,
     ...(trimmedName ? { name: trimmedName } : {}),

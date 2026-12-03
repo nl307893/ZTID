@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 import uuid
 from uuid import UUID
 from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, String, Text
@@ -9,44 +9,61 @@ from sqlalchemy.sql import func
 from webauthn.helpers.structs import AuthenticatorTransport, CredentialDeviceType
 
 from .base import Base
+from .enums import WebAuthnChallengePurpose, WebAuthnCredType
+
+if TYPE_CHECKING:
+    from .user import User
 
 
 class WebAuthnChallenge(Base):
     __tablename__ = "webauthn_challenges"
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('register', 'authenticate')",
-            name="ck_webauthn_challenges_purpose",
-        ),
-        CheckConstraint(
-            "(purpose = 'authenticate') = (mfa_challenge_id IS NOT NULL)",
+            "(type = 'MFA' AND purpose = 'AUTHENTICATE') = (mfa_challenge_id IS NOT NULL)",
             name="ck_webauthn_challenges_mfa_link",
         ),
-        Index("ix_webauthn_challenges_user_purpose_created", "user_id", "purpose", "created_at"),
+        CheckConstraint(
+            "user_id IS NOT NULL OR (type = 'PASSKEY' AND purpose = 'AUTHENTICATE')",
+            name="ck_webauthn_challenges_user_id_except_passkey_auth",
+        ),
+        Index(
+            "ix_webauthn_challenges_user_purpose_created",
+            "user_id",
+            "purpose",
+            "created_at",
+        ),
     )
 
-    challenge_id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    challenge_id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
     challenge: Mapped[bytes]
-    purpose: Mapped[str] = mapped_column(String(16))
+    purpose: Mapped[WebAuthnChallengePurpose] = mapped_column(
+        Enum(WebAuthnChallengePurpose)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, server_default=func.now()
     )
+    type: Mapped[WebAuthnCredType] = mapped_column(Enum(WebAuthnCredType))
     mfa_challenge_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("mfa_challenges.id", ondelete="CASCADE"), index=True, default=None
     )
+
 
 class WebAuthnCredential(Base):
     __tablename__ = "webauthn_credentials"
 
     credential_id: Mapped[bytes] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     credential_public_key: Mapped[bytes]
     sign_count: Mapped[int]
     name: Mapped[str] = mapped_column(String(100))
-    aaguid: Mapped[UUID] = mapped_column(
-        ForeignKey("webauthn_known_authenticators.aaguid")
-    )
+    aaguid: Mapped[UUID]
     transports: Mapped[Optional[list[AuthenticatorTransport]]] = mapped_column(
         ARRAY(Enum(AuthenticatorTransport))
     )
@@ -60,8 +77,9 @@ class WebAuthnCredential(Base):
     last_used: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), default=None
     )
+    type: Mapped[WebAuthnCredType] = mapped_column(Enum(WebAuthnCredType))
 
-    cmds_data: Mapped["KnownAuthenticators"] = relationship()
+    user: Mapped["User"] = relationship(back_populates="webauthn_credentials")
 
 
 class KnownAuthenticators(Base):

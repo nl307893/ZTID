@@ -80,7 +80,7 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     webauthn_credentials: Mapped[list["WebAuthnCredential"]] = relationship(
-    cascade="all, delete-orphan", passive_deletes=True
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 
     totp_last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)

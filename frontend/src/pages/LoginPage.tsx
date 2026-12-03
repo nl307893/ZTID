@@ -1,8 +1,8 @@
 import axios from "axios";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
-import { getWebAuthnLoginOptions } from "../api/auth";
+import { getPasskeyLoginOptions, getWebAuthnLoginOptions } from "../api/auth";
 import { apiErrorMessage, API_ORIGIN } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { homePath } from "../auth/jwt";
@@ -19,7 +19,7 @@ interface LoginLocationState {
 }
 
 export function LoginPage() {
-  const { login, loginWithMfa, loginWithWebAuthn } = useAuth();
+  const { login, loginWithMfa, loginWithWebAuthn, loginWithPasskey } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = location.state as LoginLocationState | null;
@@ -33,10 +33,52 @@ export function LoginPage() {
     locationState?.methods ?? ["totp"],
   );
   const [mfaCode, setMfaCode] = useState("");
+  const abortControllerRef = useRef(new AbortController());
 
   const hasWebAuthn = mfaMethods.includes("webauthn");
   const hasTotp = mfaMethods.includes("totp");
   const webAuthnSupported = isWebAuthnSupported();
+
+  async function passkeyAutofill() {
+    try {
+      const { options, webauthn_challenge_id } = await getPasskeyLoginOptions();
+      const credential = await getWebAuthnCredential(options, { mediation: "conditional", signal: abortControllerRef.current.signal });
+      try {
+        const profile = await loginWithPasskey(
+          webauthn_challenge_id,
+          credential,
+        );
+        navigate(homePath(profile.role));
+      } catch (submitError) {
+        setError(
+          axios.isAxiosError(submitError)
+            ? apiErrorMessage(submitError)
+            : webAuthnErrorMessage(submitError),
+        );
+      }
+    } catch (e) {
+      console.error("Autofill error", e);
+    }
+  }
+
+  async function passkeyAutofillOnload(ac: AbortController) {
+    if (isWebAuthnSupported() &&
+      typeof PublicKeyCredential.isConditionalMediationAvailable === "function" &&
+      (await PublicKeyCredential.isConditionalMediationAvailable()) &&
+      ac.signal.aborted === false
+    ) {
+      await passkeyAutofill();
+    }
+  };
+
+  useEffect(() => {
+    const ac = new AbortController();
+    abortControllerRef.current = ac;
+    passkeyAutofillOnload(ac);
+    return () => {
+      ac.abort();
+    }
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -81,6 +123,30 @@ export function LoginPage() {
       const credential = await getWebAuthnCredential(options);
       const profile = await loginWithWebAuthn(
         challengeId,
+        webauthn_challenge_id,
+        credential,
+      );
+      navigate(homePath(profile.role));
+    } catch (submitError) {
+      setError(
+        axios.isAxiosError(submitError)
+          ? apiErrorMessage(submitError)
+          : webAuthnErrorMessage(submitError),
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleExplicitPasskey() {
+    setError("");
+    setPending(true);
+    abortControllerRef.current.abort("Explicit passkey login");
+    try {
+      const { webauthn_challenge_id, options } =
+        await getPasskeyLoginOptions();
+      const credential = await getWebAuthnCredential(options);
+      const profile = await loginWithPasskey(
         webauthn_challenge_id,
         credential,
       );
@@ -152,7 +218,7 @@ export function LoginPage() {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 required
-                autoComplete="username"
+                autoComplete="username webauthn"
               />
             </label>
             <label>
@@ -190,9 +256,17 @@ export function LoginPage() {
           )}
         </div>
         {!challengeId && (
-          <a className="button" href={`${API_ORIGIN}/api/auth/google/start`}>
-            Continue with Google
-          </a>
+          <>
+            <button
+              className="button"
+              type="button"
+              disabled={pending}
+              onClick={handleExplicitPasskey}
+            >Sign in using passkey</button>
+            <a className="button" href={`${API_ORIGIN}/api/auth/google/start`}>
+              Continue with Google
+            </a>
+          </>
         )}
         <p className="muted">
           New client? <Link to="/register">Create an account</Link>

@@ -72,13 +72,14 @@ export async function createWebAuthnCredential(
 
 export async function getWebAuthnCredential(
   options: WebAuthnAuthenticationOptionsJSON,
+  additionalOptions: Omit<CredentialRequestOptions, "publicKey"> = {}
 ): Promise<AuthenticationResponseJSON> {
   if (!isWebAuthnSupported()) {
     throw new Error("WebAuthn is not supported in this browser.");
   }
 
   const authenticationOptions = PublicKeyCredential.parseRequestOptionsFromJSON(options);
-  const credential = await navigator.credentials.get({ publicKey: authenticationOptions });
+  const credential = await navigator.credentials.get({ publicKey: authenticationOptions, ...additionalOptions });
   if (!(credential instanceof PublicKeyCredential)) {
     throw new Error("No credential returned by authenticator.");
   }

@@ -24,7 +24,11 @@ interface AuthState {
   loginWithWebAuthn: (
     challengeId: string,
     webauthnChallengeId: string,
-    credential: Record<string, unknown>,
+    credential: AuthenticationResponseJSON,
+  ) => Promise<UserProfile>;
+  loginWithPasskey: (
+    webauthnChallengeId: string,
+    credential: AuthenticationResponseJSON,
   ) => Promise<UserProfile>;
   exchangeGoogleCode: (code: string) => Promise<UserProfile | MfaChallenge>;
   register: (input: RegisterInput) => Promise<UserProfile>;
@@ -92,6 +96,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async loginWithWebAuthn(challengeId, webauthnChallengeId, credential) {
       await authApi.verifyWebAuthnMfa(challengeId, webauthnChallengeId, credential);
+      return loadProfile();
+    },
+    async loginWithPasskey(webauthnChallengeId, credential) {
+      await authApi.verifyPasskeyLogin(webauthnChallengeId, credential);
       return loadProfile();
     },
     async exchangeGoogleCode(code) {

@@ -7,8 +7,10 @@ import {
   confirmTotp,
   deleteWebAuthnCredential,
   disableTotp,
+  getPasskeyRegisterOptions,
   getWebAuthnRegisterOptions,
   listWebAuthnCredentials,
+  registerPasskeyCredential,
   registerWebAuthnCredential,
   renameWebAuthnCredential,
   setupTotp,
@@ -18,11 +20,10 @@ import { deleteAccount, updateEmail, updateName, updatePassword } from "../api/u
 import { useAuth } from "../auth/AuthContext";
 import {
   createWebAuthnCredential,
-  isWebAuthnSupported,
   webAuthnErrorMessage,
 } from "../auth/webauthn";
-import { formatWhen, type ReauthInput, type WebAuthnCredentialItem } from "../types";
-import { DateTime } from "../components/DateTime";
+import { type ReauthInput, type WebAuthnCredentialItem } from "../types";
+import { WebAuthnCredList } from "../components/WebAuthnCredList";
 
 function buildReauth(password: string, code: string): ReauthInput {
   return {
@@ -48,6 +49,7 @@ export function ProfilePage() {
   const [mfaLoaded, setMfaLoaded] = useState(false);
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [securityKeys, setSecurityKeys] = useState<WebAuthnCredentialItem[]>([]);
+  const [passkeys, setPasskeys] = useState<WebAuthnCredentialItem[]>([]);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [fidoIcons, setFidoIcons] = useState<Record<string, string>>({});
 
@@ -59,26 +61,14 @@ export function ProfilePage() {
   const [disablePassword, setDisablePassword] = useState("");
   const [disableCode, setDisableCode] = useState("");
 
-  // WebAuthn registration
-  const [newKeyName, setNewKeyName] = useState("");
-  const [keySetupPassword, setKeySetupPassword] = useState("");
-  const [keySetupCode, setKeySetupCode] = useState("");
-  const [keyPending, setKeyPending] = useState(false);
-
-  // WebAuthn rename / delete
-  const [renamingKeyId, setRenamingKeyId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const [deletingKeyId, setDeletingKeyId] = useState<string | null>(null);
-  const [deleteKeyPassword, setDeleteKeyPassword] = useState("");
-  const [deleteKeyCode, setDeleteKeyCode] = useState("");
-
   useEffect(() => {
     if (!profile) return;
     let active = true;
     listWebAuthnCredentials()
       .then((data) => {
         if (!active) return;
-        setSecurityKeys(data.credentials);
+        setSecurityKeys(data.credentials.filter(c => c.type == "mfa"));
+        setPasskeys(data.credentials.filter(c => c.type == "passkey"))
         setTotpEnabled(data.totp_enabled);
         setMfaLoaded(true);
         setFidoIcons(data.icons)
@@ -96,7 +86,6 @@ export function ProfilePage() {
   if (!profile) return <p className="page-message">Loading profile…</p>;
 
   const minimumPasswordLength = profile.mfa_enabled ? 8 : 15;
-  const webAuthnSupported = isWebAuthnSupported();
 
   async function saveName(event: FormEvent) {
     event.preventDefault();
@@ -212,11 +201,9 @@ export function ProfilePage() {
     }
   }
 
-  async function handleAddSecurityKey(event: FormEvent) {
-    event.preventDefault();
+  async function handleAddSecurityKey(keySetupPassword: string, keySetupCode: string, newKeyName: string) {
     setError("");
     setMessage("");
-    setKeyPending(true);
     try {
       const reauth = profile?.mfa_enabled
         ? buildReauth(keySetupPassword, keySetupCode)
@@ -233,24 +220,46 @@ export function ProfilePage() {
       if (result.recovery_codes) {
         setRecoveryCodes(result.recovery_codes);
       }
-      setNewKeyName("");
-      setKeySetupPassword("");
-      setKeySetupCode("");
       if (profile) setProfile({ ...profile, mfa_enabled: true });
       setMessage(`Security key "${result.credential.name}" registered.`);
+      return true;
     } catch (submitError) {
       setError(
         axios.isAxiosError(submitError)
           ? apiErrorMessage(submitError)
           : webAuthnErrorMessage(submitError),
       );
-    } finally {
-      setKeyPending(false);
     }
+    return false;
   }
 
-  async function handleRenameKey(event: FormEvent, credentialId: string) {
-    event.preventDefault();
+  async function handleAddPasskey(keySetupPassword: string, keySetupCode: string, newKeyName: string) {
+    setError("");
+    setMessage("");
+    try {
+      const reauth = buildReauth(keySetupPassword, keySetupCode);
+      const { webauthn_challenge_id, options } =
+        await getPasskeyRegisterOptions(reauth);
+      const credential = await createWebAuthnCredential(options);
+      const result = await registerPasskeyCredential(
+        webauthn_challenge_id,
+        credential,
+        newKeyName,
+      );
+      setPasskeys((prev) => [...prev, result.credential]);
+      setMessage(`Passkey "${result.credential.name}" created.`);
+      return true;
+    } catch (submitError) {
+      setError(
+        axios.isAxiosError(submitError)
+          ? apiErrorMessage(submitError)
+          : webAuthnErrorMessage(submitError),
+      );
+    }
+    return false;
+  }
+
+  async function handleRenameKey(credentialId: string, renameValue: string, keyKindCap: string) {
     setError("");
     setMessage("");
     try {
@@ -258,16 +267,15 @@ export function ProfilePage() {
       setSecurityKeys((prev) =>
         prev.map((key) => (key.id === credentialId ? result.credential : key)),
       );
-      setRenamingKeyId(null);
-      setRenameValue("");
-      setMessage("Security key renamed.");
+      setMessage(`${keyKindCap} renamed.`);
+      return true;
     } catch (submitError) {
       setError(apiErrorMessage(submitError));
     }
+    return false;
   }
 
-  async function handleDeleteKey(event: FormEvent, credentialId: string) {
-    event.preventDefault();
+  async function handleDeleteKey(credentialId: string, deleteKeyPassword: string, deleteKeyCode: string, keyKindCap: string) {
     setError("");
     setMessage("");
     try {
@@ -276,17 +284,16 @@ export function ProfilePage() {
         buildReauth(deleteKeyPassword, deleteKeyCode),
       );
       setSecurityKeys((prev) => prev.filter((key) => key.id !== credentialId));
-      setDeletingKeyId(null);
-      setDeleteKeyPassword("");
-      setDeleteKeyCode("");
       if (result.mfa_disabled) {
         setRecoveryCodes([]);
       }
       if (profile) setProfile({ ...profile, mfa_enabled: !result.mfa_disabled });
-      setMessage("Security key removed.");
+      setMessage(`${keyKindCap} removed.`);
+      return true;
     } catch (submitError) {
       setError(apiErrorMessage(submitError));
     }
+    return false;
   }
 
   return (
@@ -350,6 +357,21 @@ export function ProfilePage() {
         </label>
         <button className="button" type="submit">Change password</button>
       </form>
+
+      <section className="card stack">
+        <h2>Passkeys</h2>
+        {!mfaLoaded ? <p className="muted">Loading details...</p> :
+          <WebAuthnCredList
+            type="passkey"
+            securityKeys={passkeys}
+            fidoIcons={fidoIcons}
+            mfaEnabled={profile.mfa_enabled}
+            totpEnabled={totpEnabled}
+            onAddCredential={handleAddPasskey}
+            onRenameCredential={handleRenameKey}
+            onDeleteCredential={handleDeleteKey}
+          ></WebAuthnCredList>}
+      </section>
 
       <section className="card stack">
         <h2>Two-factor authentication</h2>
@@ -474,177 +496,16 @@ export function ProfilePage() {
 
             <hr />
 
-            <div className="stack">
-              <h3>Security keys (WebAuthn)</h3>
-              {securityKeys.length === 0 ? (
-                <p className="muted">No security keys registered.</p>
-              ) : (
-                <ul className="key-list">
-                  {securityKeys.map((key) => (
-                    <li key={key.id} className="key-item">
-                      <div className="key-item-head">
-                        <div>
-                          {fidoIcons[key.aaguid] && (new URL(fidoIcons[key.aaguid]).protocol == "data:")
-                          ? <img src={fidoIcons[key.aaguid]} alt="Authenticator icon" className="key-icon"></img>
-                          : ""}
-                          <strong>{key.name}</strong>
-                          <p className="muted">
-                            {key.last_used
-                              ? (<>Last used <DateTime date={key.last_used}></DateTime></>)
-                              : "Never used"}
-                            {key.backed_up ? " · Backed up" : ""}
-                            <br />
-                            Added <DateTime date={key.registered_at}></DateTime>
-                          </p>
-                        </div>
-                        <div className="key-actions">
-                          <button
-                            className="button secondary button-sm"
-                            type="button"
-                            onClick={() => {
-                              setRenamingKeyId(key.id);
-                              setRenameValue(key.name);
-                              setDeletingKeyId(null);
-                            }}
-                          >
-                            Rename
-                          </button>
-                          <button
-                            className="button danger button-sm"
-                            type="button"
-                            onClick={() => {
-                              setDeletingKeyId(key.id);
-                              setDeleteKeyPassword("");
-                              setDeleteKeyCode("");
-                              setRenamingKeyId(null);
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-
-                      {renamingKeyId === key.id && (
-                        <form
-                          className="stack"
-                          onSubmit={(event) => handleRenameKey(event, key.id)}
-                        >
-                          <label>
-                            New key name
-                            <input
-                              value={renameValue}
-                              onChange={(event) => setRenameValue(event.target.value)}
-                              required
-                              maxLength={64}
-                            />
-                          </label>
-                          <div className="key-actions">
-                            <button className="button button-sm" type="submit">
-                              Save name
-                            </button>
-                            <button
-                              className="button secondary button-sm"
-                              type="button"
-                              onClick={() => setRenamingKeyId(null)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {deletingKeyId === key.id && (
-                        <form
-                          className="stack"
-                          onSubmit={(event) => handleDeleteKey(event, key.id)}
-                        >
-                          <p className="muted">
-                            Confirm with your password or an MFA code to remove this key.
-                          </p>
-                          <label>
-                            Password
-                            <input
-                              type="password"
-                              value={deleteKeyPassword}
-                              onChange={(event) => setDeleteKeyPassword(event.target.value)}
-                              autoComplete="current-password"
-                            />
-                          </label>
-                          <label>
-                            Or {totpEnabled && "TOTP /"} recovery code
-                            <input
-                              value={deleteKeyCode}
-                              onChange={(event) => setDeleteKeyCode(event.target.value)}
-                              autoComplete="one-time-code"
-                            />
-                          </label>
-                          <div className="key-actions">
-                            <button className="button danger button-sm" type="submit">
-                              Confirm removal
-                            </button>
-                            <button
-                              className="button secondary button-sm"
-                              type="button"
-                              onClick={() => setDeletingKeyId(null)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form className="stack" onSubmit={handleAddSecurityKey}>
-                <label>
-                  Security key name (optional)
-                  <input
-                    value={newKeyName}
-                    onChange={(event) => setNewKeyName(event.target.value)}
-                    maxLength={64}
-                    placeholder="e.g. YubiKey 5"
-                  />
-                </label>
-                {profile.mfa_enabled && (
-                  <>
-                    <p className="muted">
-                      Confirm your identity before registering an additional security key.
-                    </p>
-                    <label>
-                      Password
-                      <input
-                        type="password"
-                        value={keySetupPassword}
-                        onChange={(event) => setKeySetupPassword(event.target.value)}
-                        autoComplete="current-password"
-                      />
-                    </label>
-                    <label>
-                      Or {totpEnabled && "TOTP /"} recovery code
-                      <input
-                        value={keySetupCode}
-                        onChange={(event) => setKeySetupCode(event.target.value)}
-                        autoComplete="one-time-code"
-                      />
-                    </label>
-                  </>
-                )}
-                <button
-                  className="button"
-                  type="submit"
-                  disabled={keyPending || !webAuthnSupported}
-                >
-                  {keyPending ? "Waiting for security key…" : "Add security key"}
-                </button>
-                {!webAuthnSupported && (
-                  <p className="muted">
-                    WebAuthn security keys are not supported in this browser.
-                  </p>
-                )}
-              </form>
-            </div>
+            <WebAuthnCredList
+              type="mfa"
+              securityKeys={securityKeys}
+              fidoIcons={fidoIcons}
+              mfaEnabled={profile.mfa_enabled}
+              totpEnabled={totpEnabled}
+              onAddCredential={handleAddSecurityKey}
+              onRenameCredential={handleRenameKey}
+              onDeleteCredential={handleDeleteKey}
+            ></WebAuthnCredList>
           </>
         )}
 

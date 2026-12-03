@@ -1,5 +1,11 @@
 from .comment import Comment
-from .enums import TicketCategory, TicketStatus, UserRole
+from .enums import (
+    TicketCategory,
+    TicketStatus,
+    UserRole,
+    WebAuthnChallengePurpose,
+    WebAuthnCredType,
+)
 from .refresh_token import RefreshToken
 from .ticket import Ticket
 from .ticket_history import TicketHistory
@@ -25,5 +31,7 @@ __all__ = [
     "Metadata",
     "WebAuthnCredential",
     "WebAuthnChallenge",
-    "KnownAuthenticators"
+    "WebAuthnChallengePurpose",
+    "WebAuthnCredType",
+    "KnownAuthenticators",
 ]

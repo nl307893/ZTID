@@ -13,6 +13,8 @@ export type AuthenticatorTransport =
 
 export type CredentialDeviceType = "single_device" | "multi_device";
 
+export type WebAuthnCredType = "mfa" | "passkey";
+
 export interface ReauthInput {
   password?: string;
   code?: string;
@@ -27,6 +29,7 @@ export interface WebAuthnCredentialItem {
   last_used: string | null;
   registered_at: string;
   aaguid: string;
+  type: WebAuthnCredType;
 }
 
 export type TicketStatus =

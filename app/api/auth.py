@@ -3,11 +3,13 @@ import hmac
 import re
 import secrets
 import time
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
+from typing import Optional
 
 import click
 import pyotp
+from sqlalchemy.orm import Session
 import webauthn
 from authlib.integrations.requests_client import OAuth2Session
 from flask import Blueprint, current_app, jsonify, redirect, request
@@ -31,36 +33,32 @@ from webauthn.helpers.exceptions import (
     InvalidRegistrationResponse,
 )
 from webauthn.helpers.structs import (
+    AttestationConveyancePreference,
     AuthenticatorAttachment,
     AuthenticatorSelectionCriteria,
-    AttestationConveyancePreference,
     PublicKeyCredentialDescriptor,
     PublicKeyCredentialHint,
     ResidentKeyRequirement,
     UserVerificationRequirement,
 )
 
-from app.auth.password import (
-    hash_password,
-    needs_rehash,
-    verify_password,
-)
-from app.auth.service import (
-    create_access_token,
-    create_refresh_token,
-    revoke_refresh_token,
-    revoke_all_refresh_tokens,
-    rotate_refresh_token,
-)
-from app.auth.decorators import login_required
 from app.api.ticket_helpers import current_user_id
+from app.auth.decorators import login_required
 from app.auth.mfa import (
     decrypt_totp_secret,
     encrypt_totp_secret,
     generate_recovery_codes,
     hash_auth_value,
 )
+from app.auth.password import hash_password, needs_rehash, verify_password
 from app.auth.password_policy import password_policy_error
+from app.auth.service import (
+    create_access_token,
+    create_refresh_token,
+    revoke_all_refresh_tokens,
+    revoke_refresh_token,
+    rotate_refresh_token,
+)
 from app.database import get_session
 from app.extensions import limiter
 from app.models import (
@@ -71,10 +69,11 @@ from app.models import (
     OAuthState,
     User,
     UserRole,
-    WebAuthnCredential,
     WebAuthnChallenge,
+    WebAuthnChallengePurpose,
+    WebAuthnCredential,
+    WebAuthnCredType,
 )
-
 
 auth_bp = Blueprint("auth", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -82,8 +81,6 @@ MIN_PASSWORD_LENGTH = 12
 
 MFA_MAX_ATTEMPTS = 5
 
-WEBAUTHN_REGISTER = "register"
-WEBAUTHN_AUTHENTICATE = "authenticate"
 MAX_ACTIVE_WEBAUTHN_CHALLENGES = 5  # per user and purpose
 MAX_WEBAUTHN_CREDENTIALS = 10  # security keys per user
 MAX_KEY_NAME_LENGTH = 64
@@ -108,9 +105,7 @@ def _validate_auth_config(state):
     config = state.app.config
     key = config.get("TOTP_ENCRYPTION_KEY")
     if not key:
-        raise RuntimeError(
-            "TOTP_ENCRYPTION_KEY must be set (separate from SECRET_KEY)"
-        )
+        raise RuntimeError("TOTP_ENCRYPTION_KEY must be set (separate from SECRET_KEY)")
     if key == config.get("SECRET_KEY"):
         raise RuntimeError("TOTP_ENCRYPTION_KEY must differ from SECRET_KEY")
 
@@ -207,9 +202,7 @@ def register():
     password_error = password_policy_error(password)
     if password_error:
         return jsonify(error=password_error), 400
-    if (first_name and len(first_name) > 100) or (
-        last_name and len(last_name) > 100
-    ):
+    if (first_name and len(first_name) > 100) or (last_name and len(last_name) > 100):
         return jsonify(error="first name or last name too long"), 400
 
     user = User(
@@ -340,11 +333,7 @@ def totp_confirm():
     code = data.get("code") if isinstance(data, dict) else None
     session = get_session()
     user = session.get(User, current_user_id())
-    if (
-        user is None
-        or not user.totp_secret_encrypted
-        or not isinstance(code, str)
-    ):
+    if user is None or not user.totp_secret_encrypted or not isinstance(code, str):
         return jsonify(error="Start MFA setup first"), 400
     secret = decrypt_totp_secret(
         user.totp_secret_encrypted,
@@ -400,122 +389,14 @@ def totp_disable():
 @_reauth_limit()
 @limiter.limit("20 per hour", key_func=_user_rate_key)
 def mfa_webauthn_create_options() -> ResponseReturnValue:
-    data = _json_object()
-    if data is None:
-        return _error("request body must be an object", 400)
-    session = get_session()
-    user = session.get(User, current_user_id())
-    if user is None:
-        return _error("User not found", 404)
-
-    credentials = _user_credentials(session, user.id)
-    if len(credentials) >= MAX_WEBAUTHN_CREDENTIALS:
-        return _error("Too many security keys registered", 409)
-    # MFA already on -> adding a key requires password or an existing factor.
-    if _user_has_mfa(session, user) and not _reauthenticate(session, user, data):
-        return _reauth_required(user)
-
-    registration_options = webauthn.generate_registration_options(
-        rp_id=current_app.config["DOMAIN"],
-        rp_name="Service desk",
-        user_name=user.email,
-        user_id=user.id.bytes,  # py_webauthn wants bytes; user.id is a UUID
-        user_display_name=user.display_name,
-        attestation=AttestationConveyancePreference.INDIRECT,
-        authenticator_selection=AuthenticatorSelectionCriteria(
-            authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
-            resident_key=ResidentKeyRequirement.DISCOURAGED,
-            user_verification=WEBAUTHN_USER_VERIFICATION,
-        ),
-        exclude_credentials=[_descriptor(c) for c in credentials],
-        hints=[PublicKeyCredentialHint.SECURITY_KEY, PublicKeyCredentialHint.HYBRID],
-    )
-    webauthn_challenge_id = _store_webauthn_challenge(
-        session, user.id, WEBAUTHN_REGISTER, registration_options.challenge
-    )
-    session.commit()
-    return jsonify(
-        webauthn_challenge_id=webauthn_challenge_id,
-        options=options_to_json_dict(registration_options),
-    )
+    return webauthn_create_options(WebAuthnCredType.MFA)
 
 
 @auth_bp.post("/mfa/webauthn")
 @login_required
 @limiter.limit("20 per hour", key_func=_user_rate_key)
 def mfa_webauthn_create() -> ResponseReturnValue:
-    data = _json_object()
-    if data is None:
-        return _error("Bad request", 400)
-    challenge_id = _parse_uuid(data.get("webauthn_challenge_id"))
-    credential_json = data.get("credential")
-    if challenge_id is None or not isinstance(credential_json, dict):
-        return _error("Bad request", 400)
-    try:
-        requested_name = _key_name(data.get("name"))
-    except ValueError:
-        return _error(f"name must be at most {MAX_KEY_NAME_LENGTH} characters", 400)
-
-    session = get_session()
-    user = session.get(User, current_user_id())
-    if user is None:
-        return _error("User not found", 404)
-
-    # Atomic, single-use. Committed immediately so the challenge is gone even
-    # if anything below fails (and a later rollback cannot resurrect it).
-    expected_challenge = _consume_webauthn_challenge(
-        session, challenge_id, user.id, WEBAUTHN_REGISTER
-    )
-    session.commit()
-    if expected_challenge is None:
-        return _error("Invalid or expired challenge", 401)
-
-    if _credential_count(session, user.id) >= MAX_WEBAUTHN_CREDENTIALS:
-        return _error("Too many security keys registered", 409)
-
-    try:
-        credential = parse_registration_credential_json(credential_json)
-    except WEBAUTHN_PARSE_ERRORS:
-        return _error("Invalid credential", 400)
-
-    try:
-        verification = webauthn.verify_registration_response(
-            credential=credential,
-            expected_challenge=expected_challenge,
-            expected_rp_id=current_app.config["DOMAIN"],
-            expected_origin=current_app.config["FRONTEND_URL"],
-            require_user_verification=WEBAUTHN_REQUIRE_UV,
-        )
-    except Exception:
-        current_app.logger.warning("WebAuthn registration failed", exc_info=True)
-        return _error("Registration verification failed", 401)
-
-    aaguid = UUID(str(verification.aaguid))
-    # webauthn_credentials.aaguid has a FK to webauthn_known_authenticators.
-    # Authenticators missing from the FIDO metadata (and the all-zero AAGUID that
-    # many passkey providers report) would violate it, so make sure the row exists.
-    session.execute(
-        pg_insert(KnownAuthenticators).values(aaguid=aaguid).on_conflict_do_nothing()
-    )
-    default_name = session.scalar(
-        select(KnownAuthenticators.friendly_name).where(
-            KnownAuthenticators.aaguid == aaguid
-        )
-    )
-
-    had_mfa = _user_has_mfa(session, user)  # evaluate BEFORE adding the key
-    webauthn_credential = WebAuthnCredential(
-        credential_id=verification.credential_id,
-        user_id=user.id,
-        credential_public_key=verification.credential_public_key,
-        sign_count=verification.sign_count,
-        name=requested_name or default_name or "Unknown",
-        aaguid=aaguid,
-        transports=credential.response.transports,
-        device_type=verification.credential_device_type,
-        backed_up=verification.credential_backed_up,
-    )
-    session.add(webauthn_credential)
+    had_mfa, webauthn_credential, session, user = webauthn_create(WebAuthnCredType.MFA)
     recovery_codes: list[str] | None = None
     if not had_mfa:
         # First MFA factor: switch MFA on and issue recovery codes.
@@ -544,7 +425,7 @@ def mfa_webauthn_list() -> ResponseReturnValue:
     user = session.get(User, current_user_id())
     if user is None:
         return _error("User not found", 404)
-    credentials = _user_credentials(session, user.id)
+    credentials = user.webauthn_credentials
     icons = session.execute(
         select(WebAuthnCredential.aaguid, KnownAuthenticators.icon)
         .where(WebAuthnCredential.user_id == user.id, KnownAuthenticators.icon != None)
@@ -633,7 +514,7 @@ def mfa_webauthn_verify_option() -> ResponseReturnValue:
     if user is None:
         return _error("User not found", 404)
 
-    credentials = _user_credentials(session, user.id)
+    credentials = _user_credentials(session, user.id, WebAuthnCredType.MFA)
     if not credentials:
         # Empty allow_credentials would let the browser offer any discoverable key.
         return _error("No security key registered", 400)
@@ -646,7 +527,7 @@ def mfa_webauthn_verify_option() -> ResponseReturnValue:
     webauthn_challenge_id = _store_webauthn_challenge(
         session,
         user.id,
-        WEBAUTHN_AUTHENTICATE,
+        WebAuthnChallengePurpose.AUTHENTICATE,
         options.challenge,
         mfa_challenge_id=mfa_challenge.id,
     )
@@ -690,7 +571,7 @@ def mfa_webauthn_verify() -> ResponseReturnValue:
         session,
         webauthn_challenge_id,
         user.id,
-        WEBAUTHN_AUTHENTICATE,
+        WebAuthnChallengePurpose.AUTHENTICATE,
         mfa_challenge_id=mfa_challenge.id,
     )
     # Persist the attempt + the deleted challenge even if verification fails.
@@ -707,6 +588,7 @@ def mfa_webauthn_verify() -> ResponseReturnValue:
         select(WebAuthnCredential).where(
             WebAuthnCredential.credential_id == credential.raw_id,
             WebAuthnCredential.user_id == user.id,
+            WebAuthnCredential.type == WebAuthnCredType.MFA,
         )
     )
     if saved_credential is None:
@@ -735,6 +617,115 @@ def mfa_webauthn_verify() -> ResponseReturnValue:
     session.commit()
     return _tokens(user)
 
+
+# --------------------------------------------------------------------------- #
+# WebAuthn - passkeys (creation)
+# --------------------------------------------------------------------------- #
+
+@auth_bp.post("/webauthn/login/create/options")
+@login_required
+@_reauth_limit()
+@limiter.limit("20 per hour", key_func=_user_rate_key)
+def login_webauthn_create_options() -> ResponseReturnValue:
+    return webauthn_create_options(WebAuthnCredType.PASSKEY)
+
+
+@auth_bp.post("/webauthn/login/create")
+@login_required
+@limiter.limit("20 per hour", key_func=_user_rate_key)
+def login_webauthn_create() -> ResponseReturnValue:
+    webauthn_credential, session = webauthn_create(WebAuthnCredType.PASSKEY)[1:3]
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        return _error("Credential already registered", 409)
+    return jsonify(credential=_serialize_credential(webauthn_credential))
+
+@auth_bp.post("/login/webauthn/options")
+@limiter.limit("30 per 15 minutes")
+def login_webauthn_verify_option() -> ResponseReturnValue:
+    session = get_session()
+
+    options = webauthn.generate_authentication_options(
+        rp_id=current_app.config["DOMAIN"],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    webauthn_challenge_id = _store_webauthn_challenge(
+        session,
+        None,
+        WebAuthnChallengePurpose.AUTHENTICATE,
+        options.challenge,
+        type=WebAuthnCredType.PASSKEY,
+    )
+    session.commit()
+    return jsonify(
+        webauthn_challenge_id=webauthn_challenge_id,
+        options=options_to_json_dict(options),
+    )
+
+@auth_bp.post("/login/webauthn")
+@limiter.limit("30 per 15 minutes", deduct_when=_is_failure)
+def login_webauthn_verify() -> ResponseReturnValue:
+    data = _json_object()
+    if data is None:
+        return _error("request body must be an object", 400)
+    webauthn_challenge_id = _parse_uuid(data.get("webauthn_challenge_id"))
+    credential_json = data.get("credential")
+    if webauthn_challenge_id is None or not isinstance(credential_json, dict):
+        return _error(
+            "webauthn_challenge_id and credential are required", 400
+        )
+
+    session = get_session()
+
+    # The WebAuthn challenge must not have a user.
+    expected_challenge = _consume_webauthn_challenge(
+        session,
+        webauthn_challenge_id,
+        None,
+        WebAuthnChallengePurpose.AUTHENTICATE,
+        type=WebAuthnCredType.PASSKEY,
+    )
+    # Delete the challenge even if verification fails.
+    session.commit()
+    if expected_challenge is None:
+        return _error("Invalid or expired challenge", 401)
+
+    try:
+        credential = parse_authentication_credential_json(credential_json)
+    except WEBAUTHN_PARSE_ERRORS:
+        return _error("Invalid credential", 400)
+
+    saved_credential = session.scalar(
+        select(WebAuthnCredential).where(
+            WebAuthnCredential.credential_id == credential.raw_id,
+            WebAuthnCredential.type == WebAuthnCredType.PASSKEY,
+        )
+    )
+    if saved_credential is None:
+        return _error("Credential is not registered", 401)
+
+    try:
+        verification = webauthn.verify_authentication_response(
+            credential=credential,
+            expected_challenge=expected_challenge,
+            expected_rp_id=current_app.config["DOMAIN"],
+            expected_origin=current_app.config["FRONTEND_URL"],
+            credential_public_key=saved_credential.credential_public_key,
+            credential_current_sign_count=saved_credential.sign_count,
+            require_user_verification=True,
+        )
+    except Exception:
+        current_app.logger.warning("WebAuthn authentication failed", exc_info=True)
+        return _error("Authentication failed", 401)
+
+    saved_credential.sign_count = verification.new_sign_count
+    saved_credential.device_type = verification.credential_device_type
+    saved_credential.backed_up = verification.credential_backed_up
+    saved_credential.last_used = _utcnow()
+    session.commit()
+    return _tokens(saved_credential.user)
 
 # --------------------------------------------------------------------------- #
 # Google OAuth
@@ -783,7 +774,6 @@ def google_start():
     )
     response = redirect(authorization_url)
 
-
     response.set_cookie(
         key=f"oauth_tx_{state}",
         value=browser_binding,
@@ -820,12 +810,9 @@ def google_callback():
     cookie_name = f"oauth_tx_{state}"
     browser_binding = request.cookies.get(cookie_name)
 
-    if (
-        not browser_binding
-        or not hmac.compare_digest(
+    if not browser_binding or not hmac.compare_digest(
         oauth_state.browser_binding_hash,
         hash_auth_value(browser_binding),
-        )
     ):
         return _oauth_error("invalid_state")
 
@@ -897,7 +884,8 @@ def google_callback():
     )
     session.commit()
     response = redirect(
-    f"{current_app.config['FRONTEND_URL']}/oauth/callback?code={exchange_code}")
+        f"{current_app.config['FRONTEND_URL']}/oauth/callback?code={exchange_code}"
+    )
 
     response.delete_cookie(
         cookie_name,
@@ -963,6 +951,134 @@ def logout():
     revoke_refresh_token(token)
     return "", 204
 
+# --------------------------------------------------------------------------- #
+# Shared WebAuthn request logic to avoid MFA/Passkey duplication
+# --------------------------------------------------------------------------- #
+
+def webauthn_create_options(type: WebAuthnCredType) -> ResponseReturnValue:
+    data = _json_object()
+    if data is None:
+        return _error("request body must be an object", 400)
+    session = get_session()
+    user = session.get(User, current_user_id())
+    if user is None:
+        return _error("User not found", 404)
+
+    credentials = _user_credentials(session, user.id, type=type)
+    if len(credentials) >= MAX_WEBAUTHN_CREDENTIALS:
+        return _error(f"Too many {_cred_name(type)}s registered", 409)
+    # MFA already on -> adding a key requires password or an existing factor.
+    # TODO: Ask why reauthentication is not required for initial MFA setup.
+    reauth_success = _reauthenticate(session, user, data)
+    if (type == WebAuthnCredType.PASSKEY or _user_has_mfa(session, user)) and not reauth_success:
+        return _reauth_required(user)
+
+    hints: list[PublicKeyCredentialHint] | None = None
+    match type:
+        case WebAuthnCredType.PASSKEY:
+            authenticator_selection = AuthenticatorSelectionCriteria(
+                resident_key=ResidentKeyRequirement.REQUIRED,
+                user_verification=UserVerificationRequirement.REQUIRED,
+            )
+        case WebAuthnCredType.MFA:
+            authenticator_selection=AuthenticatorSelectionCriteria(
+                authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
+                resident_key=ResidentKeyRequirement.DISCOURAGED,
+                user_verification=UserVerificationRequirement.DISCOURAGED,
+            )
+            hints=[PublicKeyCredentialHint.SECURITY_KEY, PublicKeyCredentialHint.HYBRID]
+
+    registration_options = webauthn.generate_registration_options(
+        rp_id=current_app.config["DOMAIN"],
+        rp_name="Service desk",
+        user_name=user.email,
+        user_id=user.id.bytes,
+        user_display_name=user.display_name,
+        attestation=AttestationConveyancePreference.INDIRECT,
+        authenticator_selection=authenticator_selection,
+        exclude_credentials=[_descriptor(c) for c in credentials],
+        hints=hints,
+    )
+    webauthn_challenge_id = _store_webauthn_challenge(
+        session,
+        user.id,
+        WebAuthnChallengePurpose.REGISTER,
+        registration_options.challenge,
+        type=type
+    )
+    session.commit()
+    return jsonify(
+        webauthn_challenge_id=webauthn_challenge_id,
+        options=options_to_json_dict(registration_options),
+    )
+
+def webauthn_create(type: WebAuthnCredType) -> tuple[bool, WebAuthnCredential, Session, User]:
+    data = _json_object()
+    if data is None:
+        return _error("Bad request", 400)
+    challenge_id = _parse_uuid(data.get("webauthn_challenge_id"))
+    credential_json = data.get("credential")
+    if challenge_id is None or not isinstance(credential_json, dict):
+        return _error("Bad request", 400)
+    try:
+        requested_name = _key_name(data.get("name"))
+    except ValueError:
+        return _error(f"name must be at most {MAX_KEY_NAME_LENGTH} characters", 400)
+
+    session = get_session()
+    user = session.get(User, current_user_id())
+    if user is None:
+        return _error("User not found", 404)
+
+    expected_challenge = _consume_webauthn_challenge(
+        session, challenge_id, user.id, WebAuthnChallengePurpose.REGISTER, type=type
+    )
+    session.commit() # Commit immediately to prevent reuse
+    if expected_challenge is None:
+        return _error("Invalid or expired challenge", 401)
+
+    if _credential_count(session, user.id, type) >= MAX_WEBAUTHN_CREDENTIALS:
+        return _error(f"Too many {_cred_name(type)}s registered", 409)
+
+    try:
+        credential = parse_registration_credential_json(credential_json)
+    except WEBAUTHN_PARSE_ERRORS:
+        return _error("Invalid credential", 400)
+
+    try:
+        verification = webauthn.verify_registration_response(
+            credential=credential,
+            expected_challenge=expected_challenge,
+            expected_rp_id=current_app.config["DOMAIN"],
+            expected_origin=current_app.config["FRONTEND_URL"],
+            require_user_verification=(type == WebAuthnCredType.PASSKEY),
+        )
+    except Exception:
+        current_app.logger.warning(f"{_cred_name(type).capitalize()} registration failed", exc_info=True)
+        return _error("Registration verification failed", 401)
+
+    aaguid = UUID(verification.aaguid)
+    default_name = session.scalar(
+        select(KnownAuthenticators.friendly_name).where(
+            KnownAuthenticators.aaguid == aaguid
+        )
+    )
+
+    had_mfa = _user_has_mfa(session, user)  # evaluate BEFORE adding the key
+    webauthn_credential = WebAuthnCredential(
+        credential_id=verification.credential_id,
+        user_id=user.id,
+        credential_public_key=verification.credential_public_key,
+        sign_count=verification.sign_count,
+        name=requested_name or default_name or "Unknown",
+        aaguid=aaguid,
+        transports=credential.response.transports,
+        device_type=verification.credential_device_type,
+        backed_up=verification.credential_backed_up,
+        type=type,
+    )
+    session.add(webauthn_credential)
+    return had_mfa, webauthn_credential, session, user
 
 # --------------------------------------------------------------------------- #
 # Maintenance: `flask auth cleanup` (run from cron, e.g. every 10 minutes)
@@ -1054,7 +1170,7 @@ def _match_totp_step(secret: str, code: str) -> int | None:
     return matched
 
 
-def _verify_totp(session, user: User, code) -> bool:
+def _verify_totp(session: Session, user: User, code) -> bool:
     """Valid code AND a step newer than the last accepted one (replay protection)."""
     if (
         user.totp_enabled is not True  # a pending (unconfirmed) secret proves nothing
@@ -1082,7 +1198,7 @@ def _verify_totp(session, user: User, code) -> bool:
     return result.rowcount == 1
 
 
-def _consume_recovery_code(session, user_id, raw_code: str) -> bool:
+def _consume_recovery_code(session: Session, user_id, raw_code: str) -> bool:
     candidates = {
         hash_auth_value(normalize_recovery_code(raw_code)),
         hash_auth_value(raw_code.strip()),
@@ -1099,7 +1215,7 @@ def _consume_recovery_code(session, user_id, raw_code: str) -> bool:
     return result.rowcount == 1
 
 
-def _verify_second_factor_code(session, user: User, code) -> tuple[bool, bool]:
+def _verify_second_factor_code(session: Session, user: User, code) -> tuple[bool, bool]:
     """Returns (valid, used_recovery_code)."""
     if not isinstance(code, str) or len(code) > 64:
         return False, False
@@ -1110,7 +1226,7 @@ def _verify_second_factor_code(session, user: User, code) -> tuple[bool, bool]:
     return False, False
 
 
-def _reauthenticate(session, user: User, data: dict) -> bool:
+def _reauthenticate(session: Session, user: User, data: dict) -> bool:
     """Password, or an existing factor (TOTP / recovery code).
 
     May change state (rehash, consumed recovery code) -> the caller commits.
@@ -1137,30 +1253,38 @@ def _reauth_required(user: User):
     return _error(message, 401)
 
 
-def _credential_count(session, user_id) -> int:
+def _credential_count(
+    session: Session, user_id, type: WebAuthnCredType = WebAuthnCredType.MFA
+) -> int:
     return (
         session.scalar(
             select(func.count())
             .select_from(WebAuthnCredential)
-            .where(WebAuthnCredential.user_id == user_id)
+            .where(
+                WebAuthnCredential.user_id == user_id, WebAuthnCredential.type == type
+            )
         )
         or 0
     )
 
 
-def _user_credentials(session, user_id) -> list[WebAuthnCredential]:
+def _user_credentials(
+    session: Session, user_id: UUID, type: WebAuthnCredType
+) -> list[WebAuthnCredential]:
     return list(
         session.scalars(
-            select(WebAuthnCredential).where(WebAuthnCredential.user_id == user_id)
+            select(WebAuthnCredential).where(
+                WebAuthnCredential.user_id == user_id, WebAuthnCredential.type == type
+            )
         )
     )
 
 
-def _user_has_mfa(session, user: User) -> bool:
+def _user_has_mfa(session: Session, user: User) -> bool:
     return user.totp_enabled is True or _credential_count(session, user.id) > 0
 
 
-def _mfa_methods(session, user: User) -> list[str]:
+def _mfa_methods(session: Session, user: User) -> list[str]:
     methods = []
     if user.totp_enabled is True:
         methods.append("totp")
@@ -1169,10 +1293,8 @@ def _mfa_methods(session, user: User) -> list[str]:
     return methods
 
 
-def _issue_recovery_codes(session, user: User) -> list[str]:
-    session.execute(
-        delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
-    )
+def _issue_recovery_codes(session: Session, user: User) -> list[str]:
+    session.execute(delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id))
     recovery_codes = generate_recovery_codes()
     for recovery_code in recovery_codes:
         session.add(
@@ -1189,9 +1311,7 @@ def _clear_mfa_if_no_factors(session, user: User) -> bool:
     if user.totp_enabled is True or _credential_count(session, user.id) > 0:
         return False
     user.mfa_enabled_at = None
-    session.execute(
-        delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id)
-    )
+    session.execute(delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id))
     return True
 
 
@@ -1223,11 +1343,12 @@ def _webauthn_cutoff() -> datetime:
 
 
 def _store_webauthn_challenge(
-    session,
-    user_id,
-    purpose: str,
+    session: Session,
+    user_id: Optional[UUID],
+    purpose: WebAuthnChallengePurpose,
     challenge: bytes,
     mfa_challenge_id=None,
+    type: WebAuthnCredType = WebAuthnCredType.MFA,
 ) -> UUID:
     """Create a challenge, keeping the number of active ones bounded."""
     # 1) drop this user's expired challenges
@@ -1245,27 +1366,29 @@ def _store_webauthn_challenge(
             )
         )
     # 3) per-user cap: evict the oldest, keep the newest (MAX - 1) + the new one
-    overflow = session.scalars(
-        select(WebAuthnChallenge.challenge_id)
-        .where(
-            WebAuthnChallenge.user_id == user_id,
-            WebAuthnChallenge.purpose == purpose,
-        )
-        .order_by(WebAuthnChallenge.created_at.desc())
-        .offset(MAX_ACTIVE_WEBAUTHN_CHALLENGES - 1)
-    ).all()
-    if overflow:
-        session.execute(
-            delete(WebAuthnChallenge).where(
-                WebAuthnChallenge.challenge_id.in_(overflow)
+    if user_id is not None:
+        overflow = session.scalars(
+            select(WebAuthnChallenge.challenge_id)
+            .where(
+                WebAuthnChallenge.user_id == user_id,
+                WebAuthnChallenge.purpose == purpose,
             )
-        )
+            .order_by(WebAuthnChallenge.created_at.desc())
+            .offset(MAX_ACTIVE_WEBAUTHN_CHALLENGES - 1)
+        ).all()
+        if overflow:
+            session.execute(
+                delete(WebAuthnChallenge).where(
+                    WebAuthnChallenge.challenge_id.in_(overflow)
+                )
+            )
 
     row = WebAuthnChallenge(
         user_id=user_id,
         purpose=purpose,
         challenge=challenge,
         mfa_challenge_id=mfa_challenge_id,
+        type=type,
     )
     session.add(row)
     session.flush()
@@ -1273,11 +1396,12 @@ def _store_webauthn_challenge(
 
 
 def _consume_webauthn_challenge(
-    session,
+    session: Session,
     challenge_id: UUID,
-    user_id,
-    purpose: str,
-    mfa_challenge_id=None,
+    user_id: Optional[UUID],
+    purpose: WebAuthnChallengePurpose,
+    mfa_challenge_id: Optional[UUID]=None,
+    type: WebAuthnCredType = WebAuthnCredType.MFA,
 ) -> bytes | None:
     """Atomically delete and return a challenge (single use).
 
@@ -1289,6 +1413,7 @@ def _consume_webauthn_challenge(
         WebAuthnChallenge.challenge_id == challenge_id,
         WebAuthnChallenge.user_id == user_id,
         WebAuthnChallenge.purpose == purpose,
+        WebAuthnChallenge.type == type,
     ]
     if mfa_challenge_id is not None:
         conditions.append(WebAuthnChallenge.mfa_challenge_id == mfa_challenge_id)
@@ -1324,7 +1449,7 @@ def _key_name(value) -> str | None:
     return value or None
 
 
-def _find_credential(session, user_id, encoded_id: str) -> WebAuthnCredential | None:
+def _find_credential(session: Session, user_id, encoded_id: str) -> WebAuthnCredential | None:
     try:
         raw_id = base64url_to_bytes(encoded_id)
     except ValueError:
@@ -1347,19 +1472,24 @@ def _serialize_credential(credential: WebAuthnCredential) -> dict:
         "last_used": credential.last_used,
         "registered_at": credential.registered_at,
         "aaguid": str(credential.aaguid),
+        "type": credential.type,
     }
 
+
+def _cred_name(type: WebAuthnCredType) -> str:
+    match type:
+        case WebAuthnCredType.MFA: return "security key"
+        case WebAuthnCredType.PASSKEY: return "passkey"
+        case _: raise NotImplementedError(f"Not implemented for {type}")
 
 # --- misc ---
 
 
 def _oauth_error(reason: str):
-    return redirect(
-        f"{current_app.config['FRONTEND_URL']}/login?oauth_error={reason}"
-    )
+    return redirect(f"{current_app.config['FRONTEND_URL']}/login?oauth_error={reason}")
 
 
-def _tokens(user: User) -> tuple:
+def _tokens(user: User) -> ResponseReturnValue:
     return jsonify(
         access_token=create_access_token(user.id, user.role),
         refresh_token=create_refresh_token(user.id),
