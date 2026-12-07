@@ -675,7 +675,7 @@ start.ps1                     Skrypt uruchomieniowy dla Windows
 \endlastfoot
 SSO i federacja tożsamości & OAuth 2.0 (RFC 6749), Bearer Token (RFC 6750), OpenID Connect Core 1.0 & Logowanie przez Google \\
 TOTP & RFC 6238 (TOTP), RFC 4226 (HOTP) & Drugi składnik \\
-WebAuthn & W3C Web Authentication Level 3 (Level 2), FIDO2 CTAP2, RFC 9052 i 9053 (COSE), RFC 8949 (CBOR) & Klucze bezpieczeństwa jako drugi składnik oraz passkeys do logowania bez hasła \\
+WebAuthn & W3C Web Authentication Level 3 (Level 2), FIDO2 CTAP2, RFC 9864, RFC 8949 (CBOR) & Klucze bezpieczeństwa jako drugi składnik oraz passkeys do logowania bez hasła \\
 Hasła & bcrypt, Argon2 (RFC 9106) & Przechowywanie i polityka haseł \\
 JWT & RFC 7519 (JWT), RFC 7515, RFC 8725, RFC 6750 & Token sesji i autoryzacja \\
 \end{longtable}}
@@ -723,15 +723,24 @@ Serwer autoryzacji / IdP & Google \\
 \endfoot
 \bottomrule
 \endlastfoot
-1 & Backend przekierowuje użytkownika na punkt autoryzacji Google z parametrami \code{client\_\allowbreak{}id}, \code{redirect\_\allowbreak{}uri}, \code{response\_\allowbreak{}type=\allowbreak{}code}, \code{scope=\allowbreak{}openid email profile}, \code{state}, \code{nonce} \\
-2 & Google uwierzytelnia użytkownika (SSO: jeśli ma aktywną sesję Google, nie wpisuje hasła) i pyta o zgodę \\
-3 & Google przekierowuje przeglądarkę na \code{GOOGLE\_\allowbreak{}REDIRECT\_\allowbreak{}URI} z jednorazowym \code{code} i niezmienionym \code{state} \\
-4 & Backend wymienia \code{code} na tokeny bezpośrednio z serwerem Google (kanał \emph{back-channel}, z \code{client\_\allowbreak{}secret}). Odpowiedź zawiera m.in. \code{id\_\allowbreak{}token} \\
-5 & Backend weryfikuje token ID i tworzy lub łączy konto lokalne \\
+1 & Użytkownik klika "Zaloguj przez Google". Przeglądarka wysyła żądanie \code{GET /google/\allowbreak{}start} do backendu \\
+2 & Backend generuje \code{state}, \code{nonce} i parametry PKCE (\code{code\_\allowbreak{}verifier}), zapisuje ich skróty w bazie, ustawia w przeglądarce ciasteczko wiążące transakcję i odpowiada przekierowaniem (302) na punkt autoryzacji Google z parametrami \code{client\_\allowbreak{}id}, \code{redirect\_\allowbreak{}uri}, \code{response\_\allowbreak{}type=\allowbreak{}code}, \code{scope=\allowbreak{}openid email profile}, \code{state}, \code{nonce}, \code{code\_\allowbreak{}challenge} \\
+3 & Przeglądarka przechodzi do Google. Google uwierzytelnia użytkownika (SSO: przy aktywnej sesji nie wymaga hasła) i pyta o zgodę \\
+4 & Google przekierowuje przeglądarkę na \code{GOOGLE\_\allowbreak{}REDIRECT\_\allowbreak{}URI} (backend) z jednorazowym \code{code} i niezmienionym \code{state} \\
+5 & Backend sprawdza, czy \code{state} istnieje, nie wygasł i nie został użyty, oraz czy ciasteczko pasuje do zapisanego skrótu \\
+6 & Backend wymienia \code{code} na tokeny bezpośrednio z serwerem Google (kanał \emph{back-channel}, z \code{client\_\allowbreak{}secret} i \code{code\_\allowbreak{}verifier}). Odpowiedź zawiera m.in. \code{id\_\allowbreak{}token} \\
+7 & Backend weryfikuje \code{id\_\allowbreak{}token} (podpis, odbiorca, \code{nonce}, \code{email\_\allowbreak{}verified}) i tworzy lub łączy konto lokalne \\
+8 & Backend przekierowuje przeglądarkę na frontend z jednorazowym kodem wymiany, a frontend wymienia go w \code{POST /google/\allowbreak{}exchange} na tokeny sesji (lub na wyzwanie MFA) \\
 \end{longtable}}
 
 Dane uwierzytelniające użytkownika nigdy nie trafiają do aplikacji, a kod autoryzacyjny, który przechodzi przez przeglądarkę, jest bezużyteczny bez \code{client\_\allowbreak{}secret}.
-
+\begin{figure}[H]
+\centering
+\IfFileExists{Google.drawio.png}%
+  {\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{Google.drawio.png}}%
+  {\fbox{\parbox[c][6cm][c]{0.9\linewidth}{\centering Brak pliku \code{Google.drawio.\allowbreak{}png}}}}
+\caption{Architektura systemu}
+\end{figure}
 \subsubsection*{Parametry ochronne}
 
 {\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
@@ -811,7 +820,7 @@ Ograniczanie zgadywania (RFC 4226) & Limit 5 prób na wyzwanie MFA oraz limity �
 
 \subsection{WebAuthn — klucze bezpieczeństwa}\label{sec:webauthn-proto}
 
-\textbf{Czym jest.} \emph{Web Authentication}  to API przeglądarki umożliwiające uwierzytelnianie kluczem publicznym. Razem z protokołem CTAP2 (FIDO Alliance), którym przeglądarka rozmawia z urządzeniem, tworzy standard \textbf{FIDO2}.
+\emph{Web Authentication} to API przeglądarki umożliwiające uwierzytelnianie kluczem publicznym. Razem z protokołem CTAP2 (FIDO Alliance), którym przeglądarka rozmawia z urządzeniem, tworzy standard \textbf{FIDO2}.
 
 {\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2174\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7826\linewidth-2\tabcolsep\relax}}
@@ -827,12 +836,35 @@ Ograniczanie zgadywania (RFC 4226) & Limit 5 prób na wyzwanie MFA oraz limity �
 \endfoot
 \bottomrule
 \endlastfoot
-\emph{Relying Party} (RP) & Backend ZTID, identyfikator RP = \code{DOMAIN} \\
+\emph{Relying Party} (RP) & Backend ZTID, identyfikator RP (\emph{RP ID}) = \code{DOMAIN} \\
 Klient WebAuthn & Przeglądarka (\code{navigator.\allowbreak{}credentials}) \\
-\emph{Authenticator} & Klucz sprzętowy (USB, NFC, BLE) albo telefon przez transport \emph{hybrid}; w ogólności także wbudowane (Windows Hello, Touch ID) \\
+\emph{Authenticator} & Klucz sprzętowy (USB, NFC, BLE) albo telefon przez transport \emph{hybrid}; wbudowane authenticatory (Windows Hello, Touch ID) tylko dla passkeys \\
 \end{longtable}}
 
-\textbf{Passkey.} Passkey to wykrywalne (\emph{discoverable}) poświadczenie WebAuthn, które może być synchronizowane między urządzeniami użytkownika (flagi \emph{backup eligible} i \emph{backup state}). W systemie passkeys są osobnym typem poświadczenia: umożliwiają logowanie bez hasła i nie włączają MFA. Klucze bezpieczeństwa WebAuthn pozostają odrębnym drugim składnikiem, używanym obok hasła. Rejestracja passkey wymaga poświadczenia wykrywalnego oraz weryfikacji użytkownika (np. biometrii lub PIN-u); szczegóły opcji obu typów podano w tabeli parametrów.
+\textbf{Passkey.} Passkey to wykrywalne (\emph{discoverable}) poświadczenie WebAuthn chronione weryfikacją użytkownika, które może być synchronizowane między urządzeniami (flagi \emph{backup eligible} i \emph{backup state}). W systemie passkeys są osobnym typem poświadczenia: umożliwiają logowanie bez hasła i nie włączają MFA. Klucze bezpieczeństwa pozostają odrębnym drugim składnikiem, używanym obok hasła. Różnice w parametrach obu typów zestawia tabela~\ref{tab:webauthn-params}.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.32\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.34\linewidth-2\tabcolsep\relax}}
+\caption{Parametry obu typów poświadczeń}\label{tab:webauthn-params}\\
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Klucz bezpieczeństwa (MFA)} & \textbf{Passkey} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Klucz bezpieczeństwa (MFA)} & \textbf{Passkey} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Rola & drugi składnik po haśle & logowanie bez hasła \\
+\code{authenticator\allowbreak{}Attachment} & \code{cross-\allowbreak{}platform} & dowolny \\
+\code{resident\allowbreak{}Key} & \code{discouraged} & \code{required} \\
+\code{user\allowbreak{}Verification} & \code{discouraged} & \code{required} \\
+\code{allow\allowbreak{}Credentials} przy logowaniu & klucze użytkownika & pusta lista \\
+Atestacja & \code{indirect} & \code{indirect} \\
+\end{longtable}}
 
 \subsubsection*{Rejestracja}
 
@@ -850,10 +882,10 @@ Klient WebAuthn & Przeglądarka (\code{navigator.\allowbreak{}credentials}) \\
 \endfoot
 \bottomrule
 \endlastfoot
-1 & RP generuje losowy \emph{challenge} i opcje (identyfikator RP, dane użytkownika, algorytmy, lista kluczy do wykluczenia) \\
+1 & RP generuje losowy \emph{challenge}, zapisuje go jako jednorazowy i ważny przez ograniczony czas oraz buduje opcje (RP ID, dane użytkownika, algorytmy, lista kluczy do wykluczenia, wymagania wobec authenticatora, preferencja atestacji) \\
 2 & Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}create(\allowbreak{})}, a authenticator po geście użytkownika generuje \textbf{parę kluczy dla danego RP ID} \\
-3 & Authenticator zwraca identyfikator poświadczenia, klucz publiczny (COSE), \code{authenticatorData} i \code{clientDataJSON} \\
-4 & RP weryfikuje: \code{type} = \code{webauthn.\allowbreak{}create}, zgodność \code{challenge}, origin, hash identyfikatora RP w \code{authenticatorData}, flagę obecności użytkownika oraz strukturę atestacji. Zapisuje identyfikator i klucz publiczny \\
+3 & Authenticator zwraca identyfikator poświadczenia, \code{attestation\allowbreak{}Object} (zawiera \code{authenticatorData} z kluczem publicznym COSE oraz oświadczenie atestacyjne) i \code{clientDataJSON} \\
+4 & RP zużywa \emph{challenge} i weryfikuje: \code{type} = \code{webauthn.\allowbreak{}create}, zgodność \code{challenge}, origin, hash RP ID w \code{authenticatorData}, flagę obecności użytkownika (UP), a dla passkey także weryfikacji użytkownika (UV), oraz strukturę atestacji. Zapisuje identyfikator, klucz publiczny i licznik podpisów \\
 \end{longtable}}
 
 \subsubsection*{Uwierzytelnienie}
@@ -872,41 +904,21 @@ Klient WebAuthn & Przeglądarka (\code{navigator.\allowbreak{}credentials}) \\
 \endfoot
 \bottomrule
 \endlastfoot
-1 & RP generuje nowy challenge; przy MFA dodaje listę dozwolonych kluczy użytkownika (\code{allowCredentials}), a przy logowaniu passkey ją pomija, aby authenticator mógł wyszukać poświadczenie wykrywalne \\
+1 & RP generuje nowy \emph{challenge}; przy MFA dodaje listę dozwolonych kluczy użytkownika (\code{allowCredentials}), a przy logowaniu passkey ją pomija, aby authenticator mógł wyszukać poświadczenie wykrywalne \\
 2 & Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}get(\allowbreak{})}; authenticator po geście użytkownika \textbf{podpisuje} kluczem prywatnym ciąg \code{authenticatorData \ensuremath{\Vert} SHA-\allowbreak{}256(\allowbreak{}clientDataJSON)} \\
-3 & RP weryfikuje podpis zapisanym kluczem publicznym oraz: \code{type} = \code{webauthn.\allowbreak{}get}, \code{challenge}, origin, hash identyfikatora RP, flagę obecności użytkownika i \textbf{licznik podpisów} (musi rosnąć; spadek może oznaczać sklonowany klucz) \\
+3 & RP zużywa \emph{challenge} i weryfikuje podpis zapisanym kluczem publicznym oraz: \code{type} = \code{webauthn.\allowbreak{}get}, \code{challenge}, origin, hash RP ID, flagę UP (dla passkey także UV) i \textbf{licznik podpisów}. Licznik musi być większy od zapisanego; wyjątkiem jest sytuacja, gdy obie wartości wynoszą 0 (synchronizowane passkeys). W przeciwnym razie asercja jest odrzucana, bo może oznaczać sklonowany klucz \\
+4 & Użytkownik jest rozpoznawany inaczej w obu trybach: przy MFA jest znany z wcześniejszego kroku (hasło), a przy passkey wynika z identyfikatora poświadczenia z odpowiedzi \\
 \end{longtable}}
 
-\textbf{Dane w \code{authenticatorData}.} Hash SHA-256 identyfikatora RP (32 B), flagi (obecność użytkownika UP, weryfikacja użytkownika UV, możliwość kopii zapasowej BE, stan kopii BS, dołączone dane poświadczenia AT), licznik podpisów (4 B) oraz — przy rejestracji — AAGUID (identyfikator modelu authenticatora), identyfikator poświadczenia i klucz publiczny. Flagi BE i BS decydują o polach \code{device\_\allowbreak{}type} i \code{backed\_\allowbreak{}up}. Synchronizowane passkeys zwykle zgłaszają licznik równy 0, co biblioteka akceptuje.
+\textbf{Dane w \code{authenticatorData}.} Hash SHA-256 RP ID (32 B), flagi (UP, UV, BE, BS, AT), licznik podpisów (4 B) oraz, przy rejestracji, AAGUID (identyfikator modelu authenticatora), identyfikator poświadczenia i klucz publiczny. Flaga BE wyznacza pole \code{device\_\allowbreak{}type} (jedno urządzenie lub wiele), a BS pole \code{backed\_\allowbreak{}up}. Synchronizowane passkeys zwykle zgłaszają licznik równy 0, co biblioteka akceptuje, o ile zapisany licznik również wynosi 0.
 
-\textbf{Dlaczego WebAuthn odporny jest na phishing.} Para kluczy jest powiązana z RP ID, a przeglądarka dołącza do podpisywanych danych rzeczywisty origin strony. Fałszywa witryna na innej domenie nie może uzyskać poprawnej asercji, nawet gdy użytkownik jest przekonany, że loguje się do właściwego serwisu. Serwer przechowuje wyłącznie klucze publiczne, więc wyciek bazy nie ujawnia sekretów, a każda witryna ma inny klucz, co uniemożliwia śledzenie użytkownika między serwisami.
+Para kluczy jest powiązana z RP ID, a przeglądarka dołącza do podpisywanych danych rzeczywisty origin strony. Fałszywa witryna na innej domenie nie może uzyskać poprawnej asercji, nawet gdy użytkownik jest przekonany, że loguje się do właściwego serwisu. Serwer przechowuje wyłącznie klucze publiczne, więc wyciek bazy nie ujawnia sekretów, a każda witryna ma inny klucz, co uniemożliwia śledzenie użytkownika między serwisami. Ochrona nie obejmuje złośliwego kodu wykonywanego na właściwym origin (np. XSS) ani przejęcia innego hosta w obrębie RP ID; szeroki RP ID (domena nadrzędna) rozciąga to ryzyko na wszystkie subdomeny.
 
-\textbf{Atestacja i AAGUID.} Atestacja pozwala RP sprawdzić, jakiego producenta jest klucz. System jej nie wymaga (\code{none}), więc AAGUID jest deklaracją authenticatora, a nie dowodem. Służy wyłącznie do wyświetlenia przyjaznej nazwy z katalogu \code{WEBAUTHN\_\allowbreak{}KNOWN\_\allowbreak{}AUTHENTICATORS}.
-
+\textbf{Atestacja i AAGUID.} Atestacja pozwala RP sprawdzić, jakiego producenta jest authenticator. System żąda atestacji pośredniej (\code{indirect}), ale nie weryfikuje łańcucha certyfikatów producenta, więc AAGUID jest deklaracją authenticatora, a nie dowodem; przeglądarka może go też zastąpić zerami. Służy wyłącznie do wyświetlenia przyjaznej nazwy i ikony z katalogu znanych authenticatorów (\code{KnownAuthenticators}).
 \subsection{Hasła — bcrypt (oraz Argon2)}\label{sec:passwords-proto}
 
-\textbf{bcrypt.} Algorytm opisany przez N. Provosa i D. Mazièresa (USENIX 1999), oparty na szyfrze Blowfish z celowo kosztowną procedurą ustawiania klucza (\emph{eksblowfish}). Nie ma własnego numeru RFC.
+\textbf{bcrypt.} Algorytm opisany przez N. Provosa i D. Mazièresa (USENIX 1999), oparty na szyfrze Blowfish z celowo kosztowną procedurą ustawiania klucza 
 
-{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
-\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1957\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8043\linewidth-2\tabcolsep\relax}}
-\toprule
-\rowcolor{black!14}\textbf{Cecha} & \textbf{Opis} \\
-\midrule
-\endfirsthead
-\toprule
-\rowcolor{black!14}\textbf{Cecha} & \textbf{Opis} \\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-\bottomrule
-\endlastfoot
-Sól & 128 bitów, losowa dla każdego hasha — brak tablic tęczowych i jednakowych hashy dla tych samych haseł \\
-Współczynnik kosztu & Parametr \code{cost}: koszt obliczeniowy rośnie jak \code{2\textasciicircum{}cost}, więc można go podnosić wraz ze wzrostem mocy sprzętu (\emph{adaptacyjność}) \\
-Format & \code{\$2b\$\textless{}cost\textgreater{}\$\textless{}22 znaki soli\textgreater{}\textless{}31 znaków hasha\textgreater{}}, razem 60 znaków; sól i parametry są częścią zapisu \\
-Weryfikacja & Hasło jest haszowane z solą i kosztem z zapisanego hasha, a wyniki porównywane \\
-Ograniczenia & Maksymalnie 72 bajty hasła (reszta jest ignorowana), niewielkie zapotrzebowanie na pamięć, więc słabsza odporność na GPU/ASIC niż funkcje \emph{memory-hard} \\
-\end{longtable}}
 
 \textbf{Argon2 (RFC 9106).} Funkcja \emph{memory-hard}, zwycięzca konkursu Password Hashing Competition. Wariant \textbf{Argon2id} łączy odporność na ataki typu \emph{side-channel} z odpornością na GPU. Zapotrzebowanie na dużą pamięć utrudnia równoległe łamanie na wyspecjalizowanym sprzęcie. System używa profilu \emph{low-memory} z RFC 9106, który dla nowych haseł jest domyślny.
 
@@ -948,14 +960,6 @@ typ tokena & \code{access}; odróżnia token dostępowy od innych rodzajów toke
 
 \textbf{Model sesji.} JWT jest bezstanowy, więc nie da się go unieważnić przed \code{exp}. Dlatego token dostępowy żyje krótko (15 minut), a długotrwałą sesję zapewnia nieprzezroczysty \textbf{refresh token} (30 dni), przechowywany w bazie wyłącznie jako hash, zużywany przy każdym odświeżeniu (rotacja) i unieważniany przy wylogowaniu, wyłączeniu MFA oraz użyciu kodu odzyskiwania (\ref{sec:tokens}).
 
-\subsubsection*{Zalecenia RFC 8725 istotne dla projektu}
-
-\begin{itemize}
-\item Wymuszać listę dozwolonych algorytmów przy weryfikacji i nigdy nie akceptować \code{none}.
-\item Przechowywać klucz podpisu poza repozytorium, w unikalnej losowej wartości dla każdego wdrożenia.
-\item Nie umieszczać w payloadzie danych wrażliwych.
-\item Pamiętać, że rola w tokenie zmienia się dopiero po wygaśnięciu starego tokena (maksymalnie 15 minut).
-\end{itemize}
 
 \subsection{Standardy pomocnicze}
 
