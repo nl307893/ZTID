@@ -119,6 +119,10 @@ export function ProfilePage() {
       );
       return;
     }
+    if (Array.from(newPassword).length > 128) {
+      setError("New password must be at most 128 characters");
+      return;
+    }
     setError("");
     setMessage("");
     try {
@@ -340,7 +344,7 @@ export function ProfilePage() {
         <h2>Email</h2>
         <label>
           Email
-          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} />
         </label>
         <button className="button" type="submit">Save email</button>
       </form>
@@ -349,11 +353,11 @@ export function ProfilePage() {
         <h2>Password</h2>
         <label>
           Current password
-          <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required autoComplete="current-password" />
+          <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required maxLength={128} autoComplete="current-password" />
         </label>
         <label>
           New password
-          <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={minimumPasswordLength} autoComplete="new-password" />
+          <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={minimumPasswordLength} maxLength={128} autoComplete="new-password" />
         </label>
         <button className="button" type="submit">Change password</button>
       </form>
@@ -408,6 +412,7 @@ export function ProfilePage() {
                               type="password"
                               value={totpSetupPassword}
                               onChange={(event) => setTotpSetupPassword(event.target.value)}
+                              maxLength={128}
                               autoComplete="current-password"
                             />
                           </label>
@@ -416,6 +421,7 @@ export function ProfilePage() {
                             <input
                               value={totpSetupCode}
                               onChange={(event) => setTotpSetupCode(event.target.value)}
+                              maxLength={64}
                               autoComplete="one-time-code"
                             />
                           </label>
@@ -476,6 +482,7 @@ export function ProfilePage() {
                       type="password"
                       value={disablePassword}
                       onChange={(event) => setDisablePassword(event.target.value)}
+                      maxLength={128}
                       autoComplete="current-password"
                     />
                   </label>
@@ -484,6 +491,7 @@ export function ProfilePage() {
                     <input
                       value={disableCode}
                       onChange={(event) => setDisableCode(event.target.value)}
+                      maxLength={64}
                       autoComplete="one-time-code"
                     />
                   </label>
@@ -522,7 +530,7 @@ export function ProfilePage() {
         <h2>Delete account</h2>
         <label>
           Confirm with your password
-          <input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} required autoComplete="current-password" />
+          <input type="password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} required maxLength={128} autoComplete="current-password" />
         </label>
         <button className="button danger" type="submit">Delete account</button>
       </form>

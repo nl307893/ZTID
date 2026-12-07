@@ -21,6 +21,10 @@ class Comment(Base):
             "length(btrim(content)) > 0",
             name="comments_content_not_empty_check",
         ),
+        CheckConstraint(
+            "char_length(content) <= 5000",
+            name="comments_content_max_length_check",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

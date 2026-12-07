@@ -55,6 +55,12 @@ class WebAuthnChallenge(Base):
 
 class WebAuthnCredential(Base):
     __tablename__ = "webauthn_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "char_length(btrim(name)) > 0 AND char_length(name) <= 64",
+            name="webauthn_credentials_name_length_check",
+        ),
+    )
 
     credential_id: Mapped[bytes] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(

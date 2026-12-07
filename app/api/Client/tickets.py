@@ -63,6 +63,8 @@ def _ticket_data(data: dict, partial: bool = False) -> tuple[dict, str | None]:
         return {}, "category cannot be empty"
     if "title" in values and len(values["title"]) > 255:
         return {}, "title too long"
+    if "description" in values and len(values["description"]) > 10000:
+        return {}, "description too long"
     if "category" in values and len(values["category"]) > 100:
         return {}, "category too long"
     if "category" in values and values["category"] not in ALLOWED_CATEGORIES:

@@ -102,7 +102,7 @@ export function TicketDetailPage() {
           </label>
           <label>
             Description
-            <textarea value={description} onChange={(event) => setDescription(event.target.value)} required />
+            <textarea value={description} onChange={(event) => setDescription(event.target.value)} required maxLength={10000} />
           </label>
           <label>
             Category

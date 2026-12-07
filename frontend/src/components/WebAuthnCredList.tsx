@@ -154,6 +154,7 @@ export function WebAuthnCredList({ type, securityKeys, fidoIcons, mfaEnabled, to
                     type="password"
                     value={deleteKeyPassword}
                     onChange={(event) => setDeleteKeyPassword(event.target.value)}
+                    maxLength={128}
                     autoComplete="current-password"
                   />
                 </label>
@@ -162,6 +163,7 @@ export function WebAuthnCredList({ type, securityKeys, fidoIcons, mfaEnabled, to
                   <input
                     value={deleteKeyCode}
                     onChange={(event) => setDeleteKeyCode(event.target.value)}
+                    maxLength={64}
                     autoComplete="one-time-code"
                   />
                 </label>
@@ -205,6 +207,7 @@ export function WebAuthnCredList({ type, securityKeys, fidoIcons, mfaEnabled, to
               type="password"
               value={keySetupPassword}
               onChange={(event) => setKeySetupPassword(event.target.value)}
+              maxLength={128}
               autoComplete="current-password"
             />
           </label>
@@ -213,6 +216,7 @@ export function WebAuthnCredList({ type, securityKeys, fidoIcons, mfaEnabled, to
             <input
               value={keySetupCode}
               onChange={(event) => setKeySetupCode(event.target.value)}
+              maxLength={64}
               autoComplete="one-time-code"
             />
           </label>

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.decorators import login_required
 from app.auth.password import hash_password, verify_password
-from app.auth.password_policy import password_policy_error
+from app.auth.password_policy import MAX_PASSWORD_LENGTH, password_policy_error
 from app.database import get_session
 from app.models import User
 from ..ticket_helpers import current_user_id
@@ -91,6 +91,7 @@ def update_password():
         return jsonify(error=password_error), 400
     if (
         user.password_hash is None
+        or len(current_password) > MAX_PASSWORD_LENGTH
         or not verify_password(current_password, user.password_hash)
     ):
         return jsonify(error="Invalid current password"), 400
@@ -113,6 +114,7 @@ def delete_account():
         return jsonify(error="User not found"), 404
     if (
         user.password_hash is None
+        or len(password) > MAX_PASSWORD_LENGTH
         or not verify_password(password, user.password_hash)
     ):
         return jsonify(error="Invalid password"), 400

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, override
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, jsonify
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
@@ -38,9 +38,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         DATABASE_URL=os.getenv("DATABASE_URL"),
         ALEMBIC_CONFIG=str(Path(__file__).resolve().parent.parent / "alembic.ini"),
         DOMAIN=os.getenv("DOMAIN", "localhost"),
+        MAX_CONTENT_LENGTH=int(os.getenv("MAX_CONTENT_LENGTH", str(256 * 1024))),
     )
     if test_config is not None:
         app.config.update(test_config)
+
+    @app.errorhandler(413)
+    def payload_too_large(_error):
+        return jsonify(error="Payload too large"), 413
 
     app.json = CustomJSONProvider(app)
     limiter.init_app(app)

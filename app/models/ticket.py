@@ -36,6 +36,10 @@ class Ticket(Base):
             name="tickets_description_not_empty_check",
         ),
         CheckConstraint(
+            "char_length(description) <= 10000",
+            name="tickets_description_max_length_check",
+        ),
+        CheckConstraint(
             "length(btrim(priority)) > 0",
             name="tickets_priority_not_empty_check",
         ),

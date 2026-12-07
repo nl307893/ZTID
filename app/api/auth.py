@@ -51,7 +51,7 @@ from app.auth.mfa import (
     hash_auth_value,
 )
 from app.auth.password import hash_password, needs_rehash, verify_password
-from app.auth.password_policy import password_policy_error
+from app.auth.password_policy import MAX_PASSWORD_LENGTH, password_policy_error
 from app.auth.service import (
     create_access_token,
     create_refresh_token,
@@ -84,6 +84,13 @@ MFA_MAX_ATTEMPTS = 5
 MAX_ACTIVE_WEBAUTHN_CHALLENGES = 5  # per user and purpose
 MAX_WEBAUTHN_CREDENTIALS = 10  # security keys per user
 MAX_KEY_NAME_LENGTH = 64
+MAX_EMAIL_LENGTH = 255
+MAX_TOTP_CODE_LENGTH = 16
+MAX_MFA_CODE_LENGTH = 64
+MAX_CHALLENGE_ID_LENGTH = 128
+MAX_OAUTH_STATE_LENGTH = 128
+MAX_OAUTH_CALLBACK_CODE_LENGTH = 1024
+MAX_OAUTH_EXCHANGE_CODE_LENGTH = 128
 
 WEBAUTHN_SUPPORTED_PUB_KEY_ALGS = [
     COSEAlgorithmIdentifier.ML_DSA_44,
@@ -201,9 +208,11 @@ def register():
     last_name = data.get("last_name")
     first_name = first_name.strip() if isinstance(first_name, str) else None
     last_name = last_name.strip() if isinstance(last_name, str) else None
-    if not isinstance(email, str) or not EMAIL_PATTERN.fullmatch(email.strip()):
+    if not isinstance(email, str):
         return jsonify(error="invalid email"), 400
     email = email.strip().lower()
+    if len(email) > MAX_EMAIL_LENGTH or not EMAIL_PATTERN.fullmatch(email):
+        return jsonify(error="invalid email"), 400
     password_error = password_policy_error(password)
     if password_error:
         return jsonify(error=password_error), 400
@@ -241,7 +250,12 @@ def login():
         return jsonify(error="request body must be an object"), 400
     email = data.get("email")
     password = data.get("password")
-    if not isinstance(email, str) or not isinstance(password, str):
+    if (
+        not isinstance(email, str)
+        or not isinstance(password, str)
+        or len(email.strip()) > MAX_EMAIL_LENGTH
+        or len(password) > MAX_PASSWORD_LENGTH
+    ):
         return jsonify(error="Invalid credentials"), 401
 
     session = get_session()
@@ -270,6 +284,11 @@ def login_mfa():
     code = data.get("code")
     if not isinstance(challenge_value, str) or not isinstance(code, str):
         return _error("challenge_id and code are required", 400)
+    if (
+        len(challenge_value) > MAX_CHALLENGE_ID_LENGTH
+        or len(code) > MAX_MFA_CODE_LENGTH
+    ):
+        return _error("challenge_id or code too long", 400)
 
     session = get_session()
     mfa_challenge, error = _lock_mfa_challenge(session, challenge_value)
@@ -340,6 +359,8 @@ def totp_confirm():
     user = session.get(User, current_user_id())
     if user is None or not user.totp_secret_encrypted or not isinstance(code, str):
         return jsonify(error="Start MFA setup first"), 400
+    if len(code) > MAX_TOTP_CODE_LENGTH:
+        return jsonify(error="Invalid TOTP code"), 400
     secret = decrypt_totp_secret(
         user.totp_secret_encrypted,
         _totp_encryption_key(),
@@ -509,6 +530,8 @@ def mfa_webauthn_verify_option() -> ResponseReturnValue:
     challenge_value = data.get("challenge_id")
     if not isinstance(challenge_value, str):
         return _error("challenge_id is required", 400)
+    if len(challenge_value) > MAX_CHALLENGE_ID_LENGTH:
+        return _error("challenge_id too long", 400)
 
     session = get_session()
     mfa_challenge, error = _lock_mfa_challenge(session, challenge_value)
@@ -560,6 +583,8 @@ def mfa_webauthn_verify() -> ResponseReturnValue:
         return _error(
             "challenge_id, webauthn_challenge_id and credential are required", 400
         )
+    if len(mfa_challenge_value) > MAX_CHALLENGE_ID_LENGTH:
+        return _error("challenge_id too long", 400)
 
     session = get_session()
     mfa_challenge, error = _lock_mfa_challenge(session, mfa_challenge_value)
@@ -800,6 +825,11 @@ def google_callback():
     code = request.args.get("code")
     if not state or not code:
         return _oauth_error("cancelled")
+    if (
+        len(state) > MAX_OAUTH_STATE_LENGTH
+        or len(code) > MAX_OAUTH_CALLBACK_CODE_LENGTH
+    ):
+        return _oauth_error("invalid_state")
 
     session = get_session()
     oauth_state = session.scalar(
@@ -911,6 +941,8 @@ def google_exchange():
     code = data.get("code") if isinstance(data, dict) else None
     if not isinstance(code, str):
         return jsonify(error="code is required"), 400
+    if not code or len(code) > MAX_OAUTH_EXCHANGE_CODE_LENGTH:
+        return jsonify(error="Invalid or expired OAuth code"), 401
     session = get_session()
     exchange = session.scalar(
         select(OAuthExchange)
@@ -1181,6 +1213,8 @@ TOTP_WINDOW = 1  # accept previous, current and next 30 s step (clock skew)
 
 def _match_totp_step(secret: str, code: str) -> int | None:
     """Time step the code belongs to, or None. Checks every step (no early exit)."""
+    if len(code) > MAX_TOTP_CODE_LENGTH:
+        return None
     code = _clean_totp_code(code).encode()
     totp = pyotp.TOTP(secret)
     current_step = int(time.time()) // totp.interval
@@ -1257,6 +1291,7 @@ def _reauthenticate(session: Session, user: User, data: dict) -> bool:
     if (
         user.password_hash is not None
         and isinstance(password, str)
+        and len(password) <= MAX_PASSWORD_LENGTH
         and verify_password(password, user.password_hash)
     ):
         if needs_rehash(user.password_hash):

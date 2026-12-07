@@ -205,6 +205,7 @@ export function LoginPage() {
                 value={mfaCode}
                 onChange={(event) => setMfaCode(event.target.value)}
                 required
+                maxLength={64}
                 autoComplete="one-time-code"
               />
             </label>
@@ -218,6 +219,7 @@ export function LoginPage() {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 required
+                maxLength={255}
                 autoComplete="username webauthn"
               />
             </label>
@@ -228,6 +230,7 @@ export function LoginPage() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
+                maxLength={128}
                 autoComplete="current-password"
               />
             </label>

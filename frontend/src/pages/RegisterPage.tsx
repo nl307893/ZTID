@@ -20,6 +20,10 @@ export function RegisterPage() {
       setError("Password must be at least 15 characters");
       return;
     }
+    if (Array.from(password).length > 128) {
+      setError("Password must be at most 128 characters");
+      return;
+    }
     setError("");
     setPending(true);
     try {
@@ -66,6 +70,7 @@ export function RegisterPage() {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             required
+            maxLength={255}
             autoComplete="email"
           />
         </label>
@@ -77,6 +82,7 @@ export function RegisterPage() {
             onChange={(event) => setPassword(event.target.value)}
             required
             minLength={15}
+            maxLength={128}
             autoComplete="new-password"
           />
         </label>
