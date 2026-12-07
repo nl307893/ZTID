@@ -1,0 +1,1358 @@
+% !TEX program = xelatex
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[polish]{babel}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{enumitem}
+\usepackage[table]{xcolor}
+\usepackage{array,longtable,booktabs}
+\usepackage{fancyvrb}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage[unicode,hidelinks,pdftitle={Dokumentacja Techniczna}]{hyperref}
+
+\addto\captionspolish{\renewcommand{\figurename}{Diagram}}
+
+% --- ustawienia ogólne ---
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55\baselineskip plus 2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\LTpre}{8pt}
+\setlength{\LTpost}{8pt}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\setcounter{tocdepth}{2}
+\renewcommand{\arraystretch}{1.1}
+
+% fragmenty kodu w tekście (łamliwe w tabelach)
+\newcommand{\code}[1]{\texttt{#1}}
+
+% ramka na uwagi (cytaty blokowe z wersji markdown)
+\newtcolorbox{note}{breakable,enhanced,colback=black!4,colframe=black!55,
+  boxrule=0pt,leftrule=2.5pt,arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  before skip=8pt,after skip=8pt}
+
+\title{\bfseries Dokumentacja Techniczna}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\section{Cel i zakres}
+
+\subsection{Cel aplikacji}
+
+Celem aplikacji jest umożliwienie szybkiego i sprawnego kontaktu między klientem zgłaszającym awarię/usterkę, a technikiem. Aplikacja umożliwia dodawanie zgłoszeń po stronie użytkownika, natomiast technik ma możliwość odpowiadania na nie oraz ogólnego zarządzania nimi.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4187\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4187\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Warstwa} & \textbf{Technologia} & \textbf{Rola} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Warstwa} & \textbf{Technologia} & \textbf{Rola} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Backend & Flask (REST API), SQLAlchemy, Alembic & Logika biznesowa, uwierzytelnianie, dostęp do danych \\
+Frontend & React, TypeScript, Vite, Axios & Widoki klienta i technika, sesja w przeglądarce \\
+Baza danych & PostgreSQL & Dane aplikacji, identyfikatory UUID \\
+Tożsamość & JWT, hasła (Argon2 / bcrypt), TOTP, WebAuthn (klucze bezpieczeństwa i passkeys), Google OAuth 2.0 / OpenID Connect & Logowanie hasłem lub passkey; drugi składnik (TOTP lub klucz WebAuthn) i logowanie przez Google są opcjonalne \\
+Biblioteki tożsamości & \code{argon2-\allowbreak{}cffi}, \code{pyotp}, \code{py\_\allowbreak{}webauthn}, \code{authlib}, \code{google-\allowbreak{}auth}, \code{Flask-\allowbreak{}Limiter} & Hasła, TOTP, WebAuthn, OAuth/OIDC, limity żądań \\
+\end{longtable}}
+
+\subsection{Role w systemie}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8374\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Rola} & \textbf{Główne możliwości} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Rola} & \textbf{Główne możliwości} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{client} & Rejestracja, logowanie (także przez Google lub passkey), zarządzanie profilem, metodami MFA (TOTP, klucze WebAuthn, kody odzyskiwania) i passkeys, tworzenie zgłoszeń, podgląd własnych zgłoszeń, edycja i usuwanie zgłoszeń w statusie \code{new} bez technika, komentarze \\
+\code{technician} & Logowanie, zarządzanie profilem i metodami MFA, przeglądanie i przypisywanie zgłoszeń, zmiana statusu, kategorii i priorytetu, komentarze, historia statusów \\
+\end{longtable}}
+
+Logowanie przez Google jest dostępne wyłącznie dla kont o roli \code{client}. W chwili obecnej tworzenie \code{technician} jest tylko przez dodanie odpowiedniego wpisu do bazy danych.
+
+\section{Architektura}
+
+Frontend komunikuje się z API przez Axios. Zalogowane żądania zawierają token JWT w nagłówku \code{Authorization:\allowbreak{} Bearer}. Backend weryfikuje token i rolę, a następnie obsługuje żądanie przez warstwę API, SQLAlchemy i PostgreSQL. Integracja z Google jest opcjonalna i wymaga skonfigurowania poświadczeń.
+ W przypadku logowania kontem google używane są ciasteczka do zweryfikowania z jakiej przeglądarki jest połączenie
+
+Uwierzytelnianie WebAuthn dzieli się między backend i przeglądarkę. Backend (jako \emph{Relying Party}) generuje opcje i challenge oraz weryfikuje odpowiedź, a frontend przekazuje opcje do API przeglądarki. Klucz prywatny nigdy nie opuszcza authenticatora (klucza sprzętowego lub telefonu).
+
+\begin{figure}[H]
+\centering
+\IfFileExists{diagram1.png}%
+  {\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{diagram1.png}}%
+  {\fbox{\parbox[c][6cm][c]{0.9\linewidth}{\centering Brak pliku \code{diagram1.\allowbreak{}png}}}}
+\caption{Architektura systemu}
+\end{figure}
+
+\subsection{Główne komponenty}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2150\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7850\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Komponent} & \textbf{Odpowiedzialność} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Komponent} & \textbf{Odpowiedzialność} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{frontend/\allowbreak{}src/\allowbreak{}} & Widoki klienta i technika, zarządzanie sesją w przeglądarce oraz klient API \\
+\code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py} & Rejestracja, logowanie, MFA (TOTP, WebAuthn, kody odzyskiwania), zarządzanie kluczami WebAuthn, Google OAuth, odświeżanie i unieważnianie tokenów, polecenie \code{flask auth cleanup} \\
+\code{app/\allowbreak{}api/\allowbreak{}Client/\allowbreak{}} & Profil użytkownika i operacje klienta na własnych zgłoszeniach \\
+\code{app/\allowbreak{}api/\allowbreak{}Technician/\allowbreak{}} & Operacje technika na zgłoszeniach \\
+\code{app/\allowbreak{}auth/\allowbreak{}} & Hasła, JWT, dekoratory uwierzytelniające i narzędzia MFA \\
+\code{app/\allowbreak{}models/\allowbreak{}} & Modele SQLAlchemy (w tym \code{webauthn.\allowbreak{}py}) i wartości wyliczeniowe \\
+\code{app/\allowbreak{}database.\allowbreak{}py} & Sesje SQLAlchemy oraz uruchamianie migracji \\
+\code{db/\allowbreak{}migrations/\allowbreak{}} & Wersjonowanie schematu (Alembic) \\
+\end{longtable}}
+
+\section{Przypadki użycia}
+
+Główne przypadki użycia i granicę systemu. Funkcje Google OAuth oraz MFA są opcjonalne z perspektywy użytkownika.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2593\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7407\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Aktor} & \textbf{Przypadki użycia} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Aktor} & \textbf{Przypadki użycia} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Klient & Rejestracja, logowanie, logowanie przez Google, potwierdzenie MFA (TOTP, klucz WebAuthn lub kod odzyskiwania), konfiguracja MFA, zarządzanie kluczami WebAuthn (lista, zmiana nazwy, usunięcie), profil, przeglądanie własnych zgłoszeń, tworzenie / edycja / usuwanie zgłoszeń, komentarze \\
+Technik & Logowanie, potwierdzenie MFA, konfiguracja MFA i zarządzanie kluczami, profil, przeglądanie i przypisywanie zgłoszeń, zmiana statusu / kategorii / priorytetu, komentarze, historia statusów \\
+Google Identity & Uwierzytelnienie w przepływie „Zaloguj przez Google” \\
+Urządzenie uwierzytelniające & Klucz bezpieczeństwa lub passkey: tworzy parę kluczy i podpisuje challenge w procesie WebAuthn \\
+\end{longtable}}
+
+Potwierdzenie MFA rozszerza (\code{\textless{}\textless{}extend\textgreater{}\textgreater{}}) logowanie hasłem oraz logowanie przez Google — tylko wtedy, gdy użytkownik ma włączony co najmniej jeden drugi składnik (TOTP lub klucz WebAuthn).
+
+\begin{figure}[H]
+\centering
+\IfFileExists{diagram2.png}%
+  {\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{diagram2.png}}%
+  {\fbox{\parbox[c][6cm][c]{0.9\linewidth}{\centering Brak pliku \code{diagram2.\allowbreak{}png}}}}
+\caption{Przypadki użycia}
+\end{figure}
+
+\section{Algorytmy}
+
+Sekwencja logowania:
+
+\begin{figure}[H]
+\centering
+\IfFileExists{diagram3.png}%
+  {\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{diagram3.png}}%
+  {\fbox{\parbox[c][6cm][c]{0.9\linewidth}{\centering Brak pliku \code{diagram3.\allowbreak{}png}}}}
+\caption{Sekwencja logowania}
+\end{figure}
+
+\subsection{Logowanie hasłem i MFA}\label{sec:login-mfa}
+
+\begin{enumerate}
+\item API normalizuje/sanityzuje adres e-mail (usuwa spacje brzegowe, zamienia na małe litery) i wyszukuje konto. Wartości o niepoprawnym typie (np. nie tekst) są traktowane jak błędne dane logowania.
+\item Weryfikuje hasło. Błędne dane zwracają ogólny błąd \code{401}, bez rozróżniania nieistniejącego konta od nieprawidłowego hasła.
+\item Jeśli zapis hasła wymaga aktualizacji (inny algorytm lub słabsze parametry), hasło jest ponownie haszowane przy udanym logowaniu.
+\item Gdy konto nie ma drugiego składnika, API wystawia access token JWT i refresh token. Gdy ma co najmniej jeden (TOTP lub klucz WebAuthn), wydaje krótkotrwałe wyzwanie MFA wraz z listą dostępnych metod (\code{methods}: \code{totp}, \code{webauthn}) zamiast tokenów.
+\item Użytkownik potwierdza wyzwanie jedną z metod:
+\begin{itemize}
+\item \textbf{TOTP} albo \textbf{kod odzyskiwania} — \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa},
+\item \textbf{klucz WebAuthn} — \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options}, a następnie \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn}.
+\item Po poprawnym potwierdzeniu wyzwanie zostaje zużyte, a API wystawia parę tokenów.
+\end{itemize}
+\end{enumerate}
+
+\subsubsection*{Wyzwanie MFA}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2022\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7978\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+challenge\_hash & Hash wyzwania (sam klient zna wartość jawną) \\
+expires\_at & Konfigurowalna (\code{MFA\_\allowbreak{}CHALLENGE\_\allowbreak{}MINUTES}), domyślnie 5 minut \\
+attempts & 5 prób; każda próba TOTP, kodu odzyskiwania lub asercji WebAuthn zwiększa licznik. Po przekroczeniu wyzwanie jest blokowane (\code{423}) \\
+consumed\_at & Pomyślne użycie zużywa wyzwanie \\
+\end{longtable}}
+Dostępne metody: Pole \code{methods} w odpowiedzi \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login} (\code{totp}, \code{webauthn}); kody odzyskiwania są zawsze przyjmowane przez \code{/\allowbreak{}login/\allowbreak{}mfa} \\
+
+\subsubsection*{Hasła}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2492\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7508\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Zagadnienie} & \textbf{Zasada} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Zagadnienie} & \textbf{Zasada} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Haszowanie & Argon2 (\code{argon2-\allowbreak{}cffi}, profil RFC 9106 low-memory) \\
+Zgodność wsteczna & W trakcie prac nad projektem przeniesiono hashowane z bcrypt na Argon \\
+Minimalna długość & 15 znaków bez MFA, 8 znaków z MFA \\
+Lista zakazanych haseł & Wartości z lokalnej listy są odrzucane \\
+\end{longtable}}
+
+\subsection{Access i refresh tokeny}\label{sec:tokens}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1495\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4649\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.3857\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14} & \textbf{Access token} & \textbf{Refresh token} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14} & \textbf{Access token} & \textbf{Refresh token} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Format & JWT podpisany HS256 & Losowa, nieprzezroczysta wartość \\
+Zawartość & \code{sub} (id użytkownika), rola, typ tokena, czas wystawienia i wygaśnięcia & Brak — to wyłącznie identyfikator \\
+Domyślny czas życia & 15 minut & 30 dni \\
+W bazie & Nie jest przechowywany & Tylko SHA-256, data wygaśnięcia i data unieważnienia \\
+\end{longtable}}
+
+\begin{itemize}
+\item \textbf{Odświeżenie} wymaga ważnego, nieunieważnionego refresh tokena. Backend unieważnia stary token, tworzy nowy i zwraca nową parę tokenów (rotacja).
+\item \textbf{Wylogowanie} unieważnia przekazany refresh token.
+\item \textbf{Wyłączenie TOTP}, \textbf{usunięcie klucza WebAuthn} oraz \textbf{wykorzystanie kodu odzyskiwania} unieważniają wszystkie refresh tokeny użytkownika.
+\item \textbf{Frontend} automatycznie próbuje odświeżyć token po \code{401}, współdzieli równoległe próby odświeżenia, a po niepowodzeniu usuwa tokeny z pamięci przeglądarki.
+\end{itemize}
+
+\subsection{Logowanie Google}
+
+\begin{enumerate}
+\item Backend tworzy losowe \code{state} i \code{nonce}, przechowuje ich hashe z terminem ważności (10 minut) i przekierowuje użytkownika do Google.
+\item Callback sprawdza \code{state} (musi istnieć, nie być zużyty ani wygasły) i wymienia kod OAuth na tokeny w kanale backend–Google.
+\item Backend weryfikuje token ID (podpis, wystawcę, odbiorcę, ważność) oraz \code{nonce} i wymaga potwierdzonego adresu e-mail (\code{email\_\allowbreak{}verified}).
+\item Konto jest łączone po identyfikatorze Google (\code{sub}) lub, w drugiej kolejności, po adresie e-mail. Konta o roli innej niż \code{client} są odrzucane. Nowy użytkownik jest tworzony bez hasła.
+\item Backend wydaje jednorazowy kod wymiany o krótkim czasie życia i przekierowuje na frontend (\code{/\allowbreak{}oauth/\allowbreak{}callback?\allowbreak{}code=\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{}}).
+\item Frontend wymienia ten kod na tokeny przez \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}google/\allowbreak{}exchange}. Tokeny nigdy nie występują w adresie URL.
+\end{enumerate}
+
+Jeśli konto ma włączony drugi składnik, również logowanie Google przechodzi przez wyzwanie MFA.
+
+\subsection{TOTP — konfiguracja i weryfikacja}\label{sec:totp}
+
+\subsubsection*{Konfiguracja}
+
+\begin{enumerate}
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}setup} — API losuje sekret (Base32, 160 bitów), szyfruje go i zapisuje jako jeszcze nieaktywny, a następnie zwraca sekret i adres \code{otpauth:\allowbreak{}/\allowbreak{}/\allowbreak{}} do wyświetlenia jako kod QR. Jeśli konto ma już inny drugi składnik (np. klucz WebAuthn), wymagane jest ponowne uwierzytelnienie: hasło lub kod.
+\item Użytkownik dodaje konto w aplikacji uwierzytelniającej i przepisuje bieżący kod.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}confirm} — API weryfikuje kod. Po sukcesie ustawia \code{totp\_\allowbreak{}enabled}, zapisuje numer użytego kroku czasowego (\code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}) i — jeśli TOTP jest pierwszym drugim składnikiem — generuje kody odzyskiwania, zwracane jednorazowo.
+\end{enumerate}
+
+\subsubsection*{Weryfikacja przy logowaniu}
+
+\begin{enumerate}
+\item API odszyfrowuje sekret i oblicza kody dla kroków poprzedniego, bieżącego i następnego (tolerancja rozbieżności zegarów).
+\item Kod jest akceptowany tylko wtedy, gdy numer dopasowanego kroku jest \textbf{większy} niż \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}. Zapis nowej wartości jest atomowym , więc ten sam kod nie może zostać użyty dwa razy, także przy równoległych żądaniach.
+\item Jeśli kod TOTP nie pasuje, API sprawdza, czy podana wartość jest kodem odzyskiwania.
+\end{enumerate}
+
+\textbf{Wyłączenie}: \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}disable} wymaga hasła albo kodu (TOTP lub odzyskiwania). Czyści sekret i \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}, unieważnia refresh tokeny, a jeśli konto nie ma innego drugiego składnika — wyłącza MFA i usuwa kody odzyskiwania.
+
+\subsubsection*{Parametry TOTP}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2698\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7302\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Algorytm & HMAC-SHA-1 (domyślny w \code{pyotp}, zgodny z RFC 6238 i popularnymi aplikacjami) \\
+Długość kodu & 6 cyfr \\
+Krok czasowy & 30 s \\
+Okno akceptacji & Krok poprzedni, bieżący i następny \\
+Sekret & 160 bitów (Base32), zaszyfrowany w bazie \\
+Ochrona przed powtórzeniem & \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}, atomowy zapis \\
+\end{longtable}}
+
+\subsection{WebAuthn — rejestracja klucza}
+
+\begin{enumerate}
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} — wymaga zalogowania. Jeśli konto ma już jakiś drugi składnik, wymaga też hasła albo kodu (ponowne uwierzytelnienie). API sprawdza limit 10 kluczy na konto, generuje opcje rejestracji i losowy challenge, zapisuje go w \code{WEBAUTHN\_\allowbreak{}CHALLENGES} z celem \code{register} i zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} oraz opcje. Opcje zawierają m.in. identyfikator RP (\code{DOMAIN}), nazwę „Service desk”, identyfikator użytkownika (16 bajtów UUID) oraz listę już zarejestrowanych kluczy (\code{excludeCredentials}), aby nie dodać tego samego klucza dwa razy.
+\item Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}create(\allowbreak{})}. Użytkownik potwierdza gestem na kluczu (dotknięcie, biometria lub PIN). Authenticator tworzy nową parę kluczy powiązaną z domeną.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn} — body: \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential} i opcjonalnie \code{name}. API atomowo zużywa challenge (cel \code{register}, ważność, właściciel), a potem weryfikuje odpowiedź: zgodność challenge, origin (\code{FRONTEND\_\allowbreak{}URL}), identyfikator RP, flagi i strukturę danych authenticatora.
+\item API zapisuje klucz publiczny i metadane (identyfikator, licznik podpisów, AAGUID, transporty, typ urządzenia, informację o kopii zapasowej, nazwę). Jeśli to pierwszy drugi składnik, włącza MFA (\code{mfa\_\allowbreak{}enabled\_\allowbreak{}at}) i generuje kody odzyskiwania zwracane jednorazowo.
+\end{enumerate}
+
+\subsection{WebAuthn — logowanie drugim składnikiem}\label{sec:webauthn-login}
+
+\begin{enumerate}
+\item Po poprawnym haśle API zwraca \code{mfa\_\allowbreak{}required}, \code{challenge\_\allowbreak{}id} i \code{methods}, w których jest \code{webauthn}.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} z \code{challenge\_\allowbreak{}id} — API sprawdza wyzwanie MFA oraz to, że użytkownik ma co najmniej jeden klucz (inaczej \code{400}). Buduje listę dozwolonych kluczy (\code{allowCredentials}) wyłącznie z kluczy tego użytkownika, generuje challenge z celem \code{authenticate} \textbf{powiązany z tym wyzwaniem MFA} i zwraca go. Nowe opcje zastępują poprzednie dla tego samego wyzwania.
+\item Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}get(\allowbreak{})}. Authenticator podpisuje dane (w tym challenge i identyfikator RP) kluczem prywatnym.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn} — body: \code{challenge\_\allowbreak{}id}, \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}. API zwiększa licznik prób wyzwania MFA i atomowo zużywa challenge (cel \code{authenticate}, powiązanie z wyzwaniem MFA). Następnie odnajduje klucz użytkownika i weryfikuje podpis kluczem publicznym z bazy, origin, identyfikator RP i licznik podpisów.
+\item API aktualizuje licznik podpisów, \code{last\_\allowbreak{}used} i flagi kopii zapasowej, zużywa wyzwanie MFA i wystawia tokeny.
+\end{enumerate}
+
+\subsubsection*{Parametry WebAuthn}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.3460\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6540\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Identyfikator RP (\code{rp\_\allowbreak{}id}) & \code{DOMAIN} (sama domena, bez schematu i portu) \\
+Dozwolony origin & \code{FRONTEND\_\allowbreak{}URL} (dokładny origin przeglądarki) \\
+Typ authenticatora & MFA: \code{cross-\allowbreak{}platform} (klucz sprzętowy lub telefon przez \emph{hybrid}); passkey: bez ograniczenia typu urządzenia \\
+Klucz wykrywalny (\emph{resident key}) & MFA: niewymagany (\code{discouraged}); passkey: wymagany (\code{required}) \\
+Weryfikacja użytkownika (\emph{user verification}) & MFA: niewymagana (\code{discouraged}); passkey: wymagana (\code{required}), zgodna z opcjami i weryfikacją w danym przepływie \\
+Atestacja & Brak (\code{none}) — producent klucza nie jest weryfikowany \\
+Ważność challenge & Jak wyzwanie MFA (\code{MFA\_\allowbreak{}CHALLENGE\_\allowbreak{}MINUTES}) \\
+Limity & Maks. 10 poświadczeń każdego typu na konto, maks. 5 aktywnych challenge'ów na użytkownika i cel \\
+\end{longtable}}
+
+\subsection{Passkeys — rejestracja i logowanie}\label{sec:passkeys}
+
+Passkey można dodać w profilu zalogowanego użytkownika. W odróżnieniu od klucza MFA rejestracja zawsze wymaga ponownego potwierdzenia tożsamości: hasłem albo istniejącym kodem MFA. System ogranicza liczbę passkeys do 10 na konto.
+
+\begin{enumerate}
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}webauthn/\allowbreak{}login/\allowbreak{}create/\allowbreak{}options} — wymaga zalogowania i ponownego uwierzytelnienia. API zapisuje jednorazowy challenge rejestracji typu \code{passkey} i zwraca jego identyfikator oraz opcje WebAuthn. Opcje wymagają klucza wykrywalnego (\code{residentKey: required}) i weryfikacji użytkownika (\code{userVerification: required}).
+\item Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}create(\allowbreak{})}. Authenticator tworzy poświadczenie; użytkownik potwierdza operację np. biometrią lub PIN-em.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}webauthn/\allowbreak{}login/\allowbreak{}create} — API zużywa challenge, sprawdza odpowiedź i zapisuje identyfikator poświadczenia oraz klucz publiczny jako typ \code{passkey}. Rejestracja passkey nie włącza MFA i nie generuje kodów odzyskiwania.
+\item Przy logowaniu \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}webauthn/\allowbreak{}options} zwraca challenge bez listy \code{allowCredentials}. Dzięki temu przeglądarka może poprosić authenticator o wykrywalne poświadczenie bez wcześniejszego podawania adresu e-mail. Interfejs obsługuje zarówno wybór przyciskiem, jak i automatyczne podpowiadanie passkey, jeśli przeglądarka udostępnia mediację warunkową.
+\item Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}get(\allowbreak{})}, a następnie przesyła asercję do \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}webauthn}. API zużywa challenge, odnajduje konto po identyfikatorze passkey i weryfikuje podpis, challenge, origin, RP ID oraz wymaganą weryfikację użytkownika. Po sukcesie wydaje access token i refresh token bez żądania hasła ani osobnego wyzwania MFA.
+\end{enumerate}
+
+Passkeys i klucze MFA są rozróżniane polem typu poświadczenia w bazie. Wspólne endpointy listowania, zmiany nazwy i usuwania kluczy WebAuthn pozwalają zarządzać oboma rodzajami.
+
+\subsection{Zarządzanie metodami MFA i kodami odzyskiwania}\label{sec:webauthn-management}
+
+\subsubsection*{Klucze WebAuthn}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1495\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.3795\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4710\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Operacja} & \textbf{Endpoint} & \textbf{Wymagania} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Operacja} & \textbf{Endpoint} & \textbf{Wymagania} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Lista kluczy & \code{GET /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn} & Zalogowany użytkownik \\
+Zmiana nazwy & \code{PATCH /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}\textless{}id\textgreater{}} & Zalogowany użytkownik; nazwa do 64 znaków \\
+Usunięcie & \code{DELETE /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}\textless{}id\textgreater{}} & Hasło albo kod (TOTP lub odzyskiwania) w body \\
+\end{longtable}}
+
+\code{\textless{}id\textgreater{}} to identyfikator klucza zakodowany w base64url. Usunięcie klucza unieważnia wszystkie refresh tokeny użytkownika. Jeśli był to ostatni drugi składnik, MFA zostaje wyłączone, a kody odzyskiwania usunięte.
+
+\subsubsection*{Kody odzyskiwania}
+
+\begin{itemize}
+\item Generowane razem z pierwszym drugim składnikiem (TOTP albo klucz WebAuthn) i zwracane tylko raz. W bazie są przechowywane wyłącznie hashe.
+\item Każdy kod jest jednorazowy. Można go użyć w \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa} także na koncie, które ma tylko klucz WebAuthn.
+\item Użycie kodu unieważnia wszystkie refresh tokeny użytkownika.
+\item Kody są usuwane, gdy konto traci ostatni drugi składnik.
+\end{itemize}
+
+\textbf{Sprzątanie}: polecenie \code{flask auth cleanup} (uruchamiane z crona, np. co kilkanaście minut) usuwa wygasłe challenge'e WebAuthn, wyzwania MFA oraz wpisy OAuth.
+
+\subsection{Obsługa zgłoszeń}
+
+\begin{enumerate}
+\item Klient wysyła dane zgłoszenia; API sprawdza typy i dozwolone wartości oraz przypisuje \code{client\_\allowbreak{}id} z tożsamości uwierzytelnionej tokenem.
+\item Klient odczytuje tylko własne zgłoszenia. Modyfikowanie i usuwanie jest możliwe tylko dla zgłoszeń w statusie \code{new} bez przypisanego technika.
+\item Technik odczytuje zgłoszenia i zmienia ich kategorię, priorytet, przypisanie lub status. Przydzielenie zgłoszenia samemu sobie zmienia status na \code{instatus}.
+\item Zmiana statusu jest zapisywana w \code{ticket\_\allowbreak{}history}. Blokada wiersza (\code{SELECT .\allowbreak{}.\allowbreak{}.\allowbreak{} FOR UPDATE}) chroni współbieżne operacje modyfikujące zgłoszenie.
+\item Komentarze są dostępne, dopóki zgłoszenie nie ma statusu \code{resolved}, \code{cancelled} ani \code{archived}.
+\end{enumerate}
+
+\subsubsection*{Statusy zgłoszeń}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1495\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6879\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Status} & \textbf{Komentarze} & \textbf{Uwagi} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Status} & \textbf{Komentarze} & \textbf{Uwagi} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{new} & Tak & Klient może edytować i usuwać, o ile nie przypisano technika \\
+\code{instatus} & Tak & Ustawiany m.in. po przypisaniu zgłoszenia przez technika samemu sobie \\
+\code{resolved} & Nie & Zgłoszenie zamknięte \\
+\code{cancelled} & Nie & Zgłoszenie anulowane \\
+\code{archived} & Nie & Zgłoszenie zarchiwizowane \\
+\end{longtable}}
+
+\begin{note}
+\textbf{Ograniczenie.} API ogranicza wartości do powyższego zbioru, ale technik może ustawić dowolny z nich. Historia przechowuje zmiany statusu, a nie wszystkie zmiany pól zgłoszenia.
+\end{note}
+
+\section{Model danych}
+
+\subsection{Tabele}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2659\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7341\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Tabela} & \textbf{Przeznaczenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Tabela} & \textbf{Przeznaczenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{USERS} & Konta użytkowników: dane profilu, rola, hasło, TOTP (zaszyfrowany sekret, \code{totp\_\allowbreak{}enabled}, \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}), \code{mfa\_\allowbreak{}enabled\_\allowbreak{}at}, powiązanie z Google \\
+\code{TICKETS} & Zgłoszenia: tytuł, opis, kategoria, priorytet, status, klient i opcjonalny technik \\
+\code{COMMENTS} & Komentarze do zgłoszeń \\
+\code{TICKET\_\allowbreak{}HISTORY} & Historia zmian statusu wraz z autorem zmiany \\
+\code{REFRESH\_\allowbreak{}TOKENS} & Hashe refresh tokenów, ważność i unieważnienie \\
+\code{MFA\_\allowbreak{}CHALLENGES} & Krótkotrwałe wyzwania MFA, licznik prób, zużycie \\
+\code{MFA\_\allowbreak{}RECOVERY\_\allowbreak{}CODES} & Hashe kodów odzyskiwania i znacznik użycia \\
+\code{OAUTH\_\allowbreak{}STATES} & Hashe \code{state} i \code{nonce} z przepływu Google \\
+\code{OAUTH\_\allowbreak{}EXCHANGE\_\allowbreak{}CODES} & Jednorazowe kody wymiany dla frontendu (hashe) \\
+\code{WEBAUTHN\_\allowbreak{}CREDENTIALS} & Zarejestrowane klucze MFA i passkeys (pole typu): klucz publiczny, licznik podpisów, nazwa, AAGUID, transporty, typ urządzenia, kopia zapasowa, daty rejestracji i ostatniego użycia \\
+\code{WEBAUTHN\_\allowbreak{}CHALLENGES} & Jednorazowe challenge'e WebAuthn z celem (\code{register} / \code{authenticate}), powiązaniem z wyzwaniem MFA i czasem utworzenia \\
+\code{WEBAUTHN\_\allowbreak{}KNOWN\_\allowbreak{}AUTHENTICATORS} & Katalog AAGUID \ensuremath{\rightarrow} przyjazna nazwa i ikona modelu klucza \\
+\code{METADATA} & Singleton (\code{id =\allowbreak{} 1}): metadane synchronizacji katalogu authenticatorów (data ostatniego sprawdzenia, numer wersji) \\
+\end{longtable}}
+
+\subsection{Pola związane z uwierzytelnianiem w \texorpdfstring{\code{USERS}}{USERS}}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2814\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7186\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{password\_\allowbreak{}hash} & Hash hasła; \code{NULL} dla kont utworzonych wyłącznie przez Google \\
+\code{totp\_\allowbreak{}secret\_\allowbreak{}encrypted} & Sekret TOTP zaszyfrowany kluczem z \code{TOTP\_\allowbreak{}ENCRYPTION\_\allowbreak{}KEY}; ustawiony już na etapie konfiguracji, ale nieaktywny do potwierdzenia \\
+\code{totp\_\allowbreak{}enabled} & \code{true} po potwierdzeniu TOTP \\
+\code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step} & Numer ostatnio przyjętego 30-sekundowego kroku TOTP (ochrona przed powtórzeniem kodu) \\
+\code{mfa\_\allowbreak{}enabled\_\allowbreak{}at} & Moment włączenia pierwszego drugiego składnika; \code{NULL}, gdy MFA jest wyłączone \\
+\code{google\_\allowbreak{}subject}, \code{auth\_\allowbreak{}provider} & Powiązanie z Google; \code{auth\_\allowbreak{}provider} \ensuremath{\in} \code{password}, \code{google}, \code{linked} \\
+\end{longtable}}
+
+Informacja „czy konto ma MFA” jest obliczana: TOTP włączone \textbf{lub} co najmniej jeden klucz w \code{WEBAUTHN\_\allowbreak{}CREDENTIALS}. Nie jest to osobna kolumna.
+
+\subsection{\texorpdfstring{\code{WEBAUTHN\_\allowbreak{}CREDENTIALS}}{WEBAUTHN\_CREDENTIALS}}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2357\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7643\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{credential\_\allowbreak{}id} & Klucz główny, identyfikator klucza nadany przez authenticator (bajty) \\
+\code{user\_\allowbreak{}id} & Właściciel (FK do \code{USERS}) \\
+\code{credential\_\allowbreak{}public\_\allowbreak{}key} & Klucz publiczny w formacie COSE \\
+\code{sign\_\allowbreak{}count} & Licznik podpisów (wykrywanie sklonowanych kluczy) \\
+\code{name} & Nazwa nadana przez użytkownika albo przyjazna nazwa z katalogu AAGUID \\
+\code{aaguid} & Model authenticatora (FK do \code{WEBAUTHN\_\allowbreak{}KNOWN\_\allowbreak{}AUTHENTICATORS}) \\
+\code{transports} & Tablica transportów (\code{usb}, \code{nfc}, \code{ble}, \code{hybrid}, \code{internal} itd.) \\
+\code{device\_\allowbreak{}type}, \code{backed\_\allowbreak{}up} & Czy klucz może być synchronizowany (passkey) i czy kopia istnieje \\
+\code{registered\_\allowbreak{}at}, \code{last\_\allowbreak{}used} & Daty rejestracji i ostatniego użycia \\
+\end{longtable}}
+
+\subsection{\texorpdfstring{\code{WEBAUTHN\_\allowbreak{}CHALLENGES}}{WEBAUTHN\_CHALLENGES}}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1790\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8210\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{challenge\_\allowbreak{}id} & Klucz główny (UUID), przekazywany klientowi jako \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} \\
+\code{user\_\allowbreak{}id} & Użytkownik, dla którego wystawiono challenge \\
+\code{challenge} & Losowe bajty podpisywane przez authenticator \\
+\code{purpose} & \code{register} albo \code{authenticate} (ograniczenie \code{CHECK}) \\
+\code{mfa\_\allowbreak{}challenge\_\allowbreak{}id} & Powiązane wyzwanie MFA (FK, \code{ON DELETE CASCADE}); wymagane dla \code{authenticate}, zabronione dla \code{register} (ograniczenie \code{CHECK}) \\
+\code{created\_\allowbreak{}at} & Podstawa wyliczania wygaśnięcia \\
+\end{longtable}}
+
+Indeksy na \code{(\allowbreak{}user\_\allowbreak{}id, purpose, created\_\allowbreak{}at)} oraz \code{created\_\allowbreak{}at} obsługują limit aktywnych challenge'ów i sprzątanie.
+
+\subsection{Wartości wyliczeniowe}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1928\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4070\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4002\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Dozwolone wartości} & \textbf{Uwagi} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Pole} & \textbf{Dozwolone wartości} & \textbf{Uwagi} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Rola & \code{client}, \code{technician} & ENUM w bazie \\
+Kategoria & \code{hardware}, \code{software}, \code{network}, \code{access}, \code{other} & ENUM w bazie \\
+Status & \code{new}, \code{instatus}, \code{resolved}, \code{cancelled}, \code{archived} & ENUM w bazie \\
+Priorytet & \code{low}, \code{medium}, \code{high} & Tekst walidowany przez API; nie jest ENUM w bazie \\
+Cel challenge'a WebAuthn & \code{register}, \code{authenticate} & Tekst z ograniczeniem \code{CHECK} \\
+\end{longtable}}
+
+\subsection{Zasady usuwania}
+
+\begin{itemize}
+\item Usunięcie użytkownika usuwa jego zgłoszenia, tokeny oraz dane MFA (w tym klucze WebAuthn i ich challenge'e) i OAuth — o ile nie blokuje go istniejący wpis historii, który wskazuje go jako autora zmiany. Dla tabel WebAuthn wymaga to \code{ON DELETE CASCADE} na kluczu obcym \code{user\_\allowbreak{}id} (patrz \ref{sec:limitations}).
+\item Usunięcie wyzwania MFA usuwa powiązane challenge'e WebAuthn.
+\item Usunięcie zgłoszenia usuwa jego komentarze i historię statusów.
+\end{itemize}
+
+\section{Struktura plików}
+
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,frame=single,framesep=2.5mm,rulecolor=\color{black!40}]
+app/
+  __init__.py                 Fabryka aplikacji Flask, konfiguracja i CORS
+  database.py                 Polaczenie, sesje i uruchamianie migracji
+  extensions.py               Konfiguracja Flask-Limiter
+  api/
+    __init__.py               Rejestracja blueprintów i prefiksy endpointów
+    auth.py                   Rejestracja, logowanie, MFA (TOTP, WebAuthn), OAuth,
+                              tokeny, zarzadzanie kluczami, polecenie `flask auth cleanup`
+    health.py                 Endpoint kontrolny
+    ticket_helpers.py         Funkcje pomocnicze i serializacja
+    Client/
+      tickets.py              API zgłoszen klienta
+      users.py                API profilu uzytkownika
+    Technician/
+      tickets.py              API zgłoszen technika
+  auth/
+    decorators.py             Wymaganie tokena i roli
+    mfa.py                    Szyfrowanie sekretu TOTP i kody odzyskiwania
+    password.py               Haszowanie i weryfikacja hasel
+    password_policy.py        Minimalna dlugosc i lista zablokowanych hasel
+    service.py                JWT oraz cykl życia refresh tokenów
+  models/                     Modele SQLAlchemy i enumy
+    webauthn.py               Klucze, challenge'e i katalog authenticatorow WebAuthn
+db/
+  migrate.py                  Reczne uruchamianie migracji
+  seed.py                     Opcjonalne dane demonstracyjne
+  migrations/
+    env.py                    Konfiguracja Alembic
+    versions/                 Migracje schematu bazy
+frontend/
+  src/
+    api/                      Klient HTTP i funkcje API
+    auth/                     Kontekst logowania, JWT i tokeny
+    components/               Nawigacja, ochrona tras, komentarze
+    pages/                    Widoki logowania, profilu i zgłoszeń
+tests/                        Testy backendu, API, bazy i zabezpieczeń
+docker-compose.yml            Usluga PostgreSQL
+run.py                        Punkt uruchomienia backendu
+start.ps1                     Skrypt uruchomieniowy dla Windows
+\end{lstlisting}
+
+\section{Protokoły i standardy — opis działania}\label{sec:protocols}
+
+\subsection{Przegląd standardów}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5127\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.3247\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Mechanizm} & \textbf{Standardy} & \textbf{Rola w systemie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Mechanizm} & \textbf{Standardy} & \textbf{Rola w systemie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+SSO i federacja tożsamości & OAuth 2.0 (RFC 6749), Bearer Token (RFC 6750), OpenID Connect Core 1.0 & Logowanie przez Google \\
+TOTP & RFC 6238 (TOTP), RFC 4226 (HOTP) & Drugi składnik \\
+WebAuthn & W3C Web Authentication Level 3 (Level 2), FIDO2 CTAP2, RFC 9052 i 9053 (COSE), RFC 8949 (CBOR) & Klucze bezpieczeństwa jako drugi składnik oraz passkeys do logowania bez hasła \\
+Hasła & bcrypt, Argon2 (RFC 9106) & Przechowywanie i polityka haseł \\
+JWT & RFC 7519 (JWT), RFC 7515, RFC 8725, RFC 6750 & Token sesji i autoryzacja \\
+\end{longtable}}
+
+\subsection{OpenID Connect i OAuth 2.0 — SSO i federacja tożsamości}
+
+\textbf{Pojęcia.} \emph{Single Sign-On (SSO)} jednorazowe uwierzytelnienie u dostawcy tożsamości pozwala logować się do wielu aplikacji bez ponownego wpisywania hasła. \emph{Federacja tożsamości} oznacza, że aplikacja ufa potwierdzeniu tożsamości wystawionemu przez zewnętrznego dostawcę (IdP) zamiast samodzielnie weryfikować dane uwierzytelniające. W systemie dostawcą jest Google, a ZTID pełni rolę \emph{Relying Party} (RP).
+
+\textbf{OAuth 2.0 a OpenID Connect.} OAuth 2.0 (RFC 6749) jest protokołem \emph{autoryzacji}, czyli delegowania dostępu do zasobów, i nie definiuje, kim jest użytkownik. OpenID Connect (OIDC Core 1.0) dodaje do niego warstwę \emph{uwierzytelniania}: zakres \code{openid}, \textbf{token ID} (JWT z danymi o zalogowanym użytkowniku), standardowe claimy oraz dokument wykrywania usług (\emph{Discovery}).
+
+\subsubsection*{Role (RFC 6749)}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.3510\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6490\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Rola OAuth} & \textbf{W systemie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Rola OAuth} & \textbf{W systemie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Właściciel zasobu & Użytkownik \\
+Klient & Backend ZTID (klient poufny, posiada \code{client\_\allowbreak{}secret}) \\
+Serwer autoryzacji / IdP & Google \\
+\end{longtable}}
+
+\subsubsection*{Przepływ Authorization Code (RFC 6749)}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1176\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8824\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+1 & Backend przekierowuje użytkownika na punkt autoryzacji Google z parametrami \code{client\_\allowbreak{}id}, \code{redirect\_\allowbreak{}uri}, \code{response\_\allowbreak{}type=\allowbreak{}code}, \code{scope=\allowbreak{}openid email profile}, \code{state}, \code{nonce} \\
+2 & Google uwierzytelnia użytkownika (SSO: jeśli ma aktywną sesję Google, nie wpisuje hasła) i pyta o zgodę \\
+3 & Google przekierowuje przeglądarkę na \code{GOOGLE\_\allowbreak{}REDIRECT\_\allowbreak{}URI} z jednorazowym \code{code} i niezmienionym \code{state} \\
+4 & Backend wymienia \code{code} na tokeny bezpośrednio z serwerem Google (kanał \emph{back-channel}, z \code{client\_\allowbreak{}secret}). Odpowiedź zawiera m.in. \code{id\_\allowbreak{}token} \\
+5 & Backend weryfikuje token ID i tworzy lub łączy konto lokalne \\
+\end{longtable}}
+
+Dane uwierzytelniające użytkownika nigdy nie trafiają do aplikacji, a kod autoryzacyjny, który przechodzi przez przeglądarkę, jest bezużyteczny bez \code{client\_\allowbreak{}secret}.
+
+\subsubsection*{Parametry ochronne}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2022\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1363\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6615\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Standard} & \textbf{Zadanie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Parametr} & \textbf{Standard} & \textbf{Zadanie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{state} & RFC 6749 & Wiąże odpowiedź z rozpoczętym przepływem; chroni przed CSRF i odpowiedziami z obcych przepływów \\
+\code{nonce} & OIDC Core & Wiąże token ID z żądaniem; chroni przed ponownym użyciem przechwyconego tokena \\
+Kod autoryzacyjny & RFC 6749 & Jednorazowy i krótkotrwały \\
+\end{longtable}}
+
+\textbf{Walidacja tokena ID (OIDC Core).} Token ID jest JWT podpisanym przez Google (klucze publiczne z zestawu JWKS). Backend sprawdza podpis, wystawcę (\code{iss}), odbiorcę (\code{aud} = nasz \code{client\_\allowbreak{}id}), termin ważności (\code{exp}) oraz \code{nonce}. Dodatkowo aplikacja wymaga \code{email\_\allowbreak{}verified =\allowbreak{} true}.
+
+\subsubsection*{Używane claimy}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2437\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7563\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Claim} & \textbf{Znaczenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Claim} & \textbf{Znaczenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{sub} & Stały, unikalny identyfikator użytkownika u Google — podstawa powiązania (\code{google\_\allowbreak{}subject}) \\
+\code{email}, \code{email\_\allowbreak{}verified} & Adres e-mail i informacja, czy Google go potwierdziło \\
+\code{given\_\allowbreak{}name}, \code{family\_\allowbreak{}name} & Imię i nazwisko (profil nowego konta) \\
+\end{longtable}}
+
+\textbf{Federacja kont.} Konto jest wyszukiwane po \code{sub}, w drugiej kolejności po adresie e-mail. Pole \code{auth\_\allowbreak{}provider} przyjmuje wartości \code{password}, \code{google} albo \code{linked} (konto z hasłem powiązane z Google). Federacja dotyczy wyłącznie roli \code{client}.
+
+\subsection{TOTP jako uwierzytelnianie wieloskładnikowe}
+
+\textbf{HOTP (RFC 4226).} Jednorazowy kod oparty na liczniku: \code{HOTP(\allowbreak{}K, C) =\allowbreak{} Truncate(\allowbreak{}HMAC-\allowbreak{}SHA-\allowbreak{}1(\allowbreak{}K, C)) mod 10\textasciicircum{}d}. Klucz \code{K} to współdzielony sekret, \code{C} to 8-bajtowy licznik, a \emph{dynamic truncation} wybiera 4 bajty z wyniku HMAC na podstawie ostatniego półbajtu i zostawia 31 bitów. Kod ma co najmniej 6 cyfr.
+
+\textbf{TOTP (RFC 6238).} Zastępuje licznik czasem: \code{T =\allowbreak{} floor(\allowbreak{}(\allowbreak{}t \ensuremath{-} T0) /\allowbreak{} X)}, gdzie \code{t} to czas Unix, \code{T0 =\allowbreak{} 0}, a \code{X =\allowbreak{} 30 s} to krok. Kod to \code{HOTP(\allowbreak{}K, T)}. Weryfikator i aplikacja użytkownika znają ten sam sekret i niezależnie liczą ten sam kod, więc kod nie wymaga synchronizacji z serwerem, a w każdym 30-sekundowym oknie jest inny. Domyślnym algorytmem jest HMAC-SHA-1, dopuszczone są SHA-256 i SHA-512.
+
+\textbf{Rejestracja sekretu.} Serwer losuje sekret (160 bitów, zgodnie z zaleceniem RFC 4226, które wymaga minimum 128 bitów), koduje go w Base32 (RFC 4648) i przekazuje aplikacji w adresie \code{otpauth:\allowbreak{}/\allowbreak{}/\allowbreak{}totp/\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{}} (format \emph{Key URI} opracowany przez Google Authenticator, nie jest standardem IETF), zwykle jako kod QR.
+
+\subsubsection*{Walidacja zgodnie z RFC 6238}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.5007\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4993\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Wymaganie RFC} & \textbf{Realizacja w systemie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Wymaganie RFC} & \textbf{Realizacja w systemie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Tolerancja opóźnień i rozbieżności zegarów, zalecane co najwyżej jeden krok & Akceptowany krok poprzedni, bieżący i następny \\
+Weryfikator \textbf{nie może} przyjąć drugi raz kodu zaakceptowanego wcześniej & \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}, atomowy zapis (\ref{sec:totp}) \\
+Ograniczanie zgadywania (RFC 4226) & Limit 5 prób na wyzwanie MFA oraz limity żądań (\ref{sec:rate}) \\
+\end{longtable}}
+
+\textbf{Właściwości i ograniczenia.} TOTP nie wymaga łączności aplikacji z serwerem i działa z dowolną aplikacją uwierzytelniającą. Sekret musi być jednak przechowywany po stronie serwera (stąd szyfrowanie w bazie, \ref{sec:sec-totp}), a kod można wyłudzić phishingiem i przekazać w czasie rzeczywistym — tej wady nie ma WebAuthn (\ref{sec:webauthn-proto}).
+
+\subsection{WebAuthn — klucze bezpieczeństwa}\label{sec:webauthn-proto}
+
+\textbf{Czym jest.} \emph{Web Authentication}  to API przeglądarki umożliwiające uwierzytelnianie kluczem publicznym. Razem z protokołem CTAP2 (FIDO Alliance), którym przeglądarka rozmawia z urządzeniem, tworzy standard \textbf{FIDO2}.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2174\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7826\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Uczestnik} & \textbf{W systemie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Uczestnik} & \textbf{W systemie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\emph{Relying Party} (RP) & Backend ZTID, identyfikator RP = \code{DOMAIN} \\
+Klient WebAuthn & Przeglądarka (\code{navigator.\allowbreak{}credentials}) \\
+\emph{Authenticator} & Klucz sprzętowy (USB, NFC, BLE) albo telefon przez transport \emph{hybrid}; w ogólności także wbudowane (Windows Hello, Touch ID) \\
+\end{longtable}}
+
+\textbf{Passkey.} Passkey to wykrywalne (\emph{discoverable}) poświadczenie WebAuthn, które może być synchronizowane między urządzeniami użytkownika (flagi \emph{backup eligible} i \emph{backup state}). W systemie passkeys są osobnym typem poświadczenia: umożliwiają logowanie bez hasła i nie włączają MFA. Klucze bezpieczeństwa WebAuthn pozostają odrębnym drugim składnikiem, używanym obok hasła. Rejestracja passkey wymaga poświadczenia wykrywalnego oraz weryfikacji użytkownika (np. biometrii lub PIN-u); szczegóły opcji obu typów podano w tabeli parametrów.
+
+\subsubsection*{Rejestracja}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1176\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8824\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+1 & RP generuje losowy \emph{challenge} i opcje (identyfikator RP, dane użytkownika, algorytmy, lista kluczy do wykluczenia) \\
+2 & Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}create(\allowbreak{})}, a authenticator po geście użytkownika generuje \textbf{parę kluczy dla danego RP ID} \\
+3 & Authenticator zwraca identyfikator poświadczenia, klucz publiczny (COSE), \code{authenticatorData} i \code{clientDataJSON} \\
+4 & RP weryfikuje: \code{type} = \code{webauthn.\allowbreak{}create}, zgodność \code{challenge}, origin, hash identyfikatora RP w \code{authenticatorData}, flagę obecności użytkownika oraz strukturę atestacji. Zapisuje identyfikator i klucz publiczny \\
+\end{longtable}}
+
+\subsubsection*{Uwierzytelnienie}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1176\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8824\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Krok} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+1 & RP generuje nowy challenge; przy MFA dodaje listę dozwolonych kluczy użytkownika (\code{allowCredentials}), a przy logowaniu passkey ją pomija, aby authenticator mógł wyszukać poświadczenie wykrywalne \\
+2 & Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}get(\allowbreak{})}; authenticator po geście użytkownika \textbf{podpisuje} kluczem prywatnym ciąg \code{authenticatorData \ensuremath{\Vert} SHA-\allowbreak{}256(\allowbreak{}clientDataJSON)} \\
+3 & RP weryfikuje podpis zapisanym kluczem publicznym oraz: \code{type} = \code{webauthn.\allowbreak{}get}, \code{challenge}, origin, hash identyfikatora RP, flagę obecności użytkownika i \textbf{licznik podpisów} (musi rosnąć; spadek może oznaczać sklonowany klucz) \\
+\end{longtable}}
+
+\textbf{Dane w \code{authenticatorData}.} Hash SHA-256 identyfikatora RP (32 B), flagi (obecność użytkownika UP, weryfikacja użytkownika UV, możliwość kopii zapasowej BE, stan kopii BS, dołączone dane poświadczenia AT), licznik podpisów (4 B) oraz — przy rejestracji — AAGUID (identyfikator modelu authenticatora), identyfikator poświadczenia i klucz publiczny. Flagi BE i BS decydują o polach \code{device\_\allowbreak{}type} i \code{backed\_\allowbreak{}up}. Synchronizowane passkeys zwykle zgłaszają licznik równy 0, co biblioteka akceptuje.
+
+\textbf{Dlaczego WebAuthn odporny jest na phishing.} Para kluczy jest powiązana z RP ID, a przeglądarka dołącza do podpisywanych danych rzeczywisty origin strony. Fałszywa witryna na innej domenie nie może uzyskać poprawnej asercji, nawet gdy użytkownik jest przekonany, że loguje się do właściwego serwisu. Serwer przechowuje wyłącznie klucze publiczne, więc wyciek bazy nie ujawnia sekretów, a każda witryna ma inny klucz, co uniemożliwia śledzenie użytkownika między serwisami.
+
+\textbf{Atestacja i AAGUID.} Atestacja pozwala RP sprawdzić, jakiego producenta jest klucz. System jej nie wymaga (\code{none}), więc AAGUID jest deklaracją authenticatora, a nie dowodem. Służy wyłącznie do wyświetlenia przyjaznej nazwy z katalogu \code{WEBAUTHN\_\allowbreak{}KNOWN\_\allowbreak{}AUTHENTICATORS}.
+
+\subsection{Hasła — bcrypt (oraz Argon2)}\label{sec:passwords-proto}
+
+\textbf{bcrypt.} Algorytm opisany przez N. Provosa i D. Mazièresa (USENIX 1999), oparty na szyfrze Blowfish z celowo kosztowną procedurą ustawiania klucza (\emph{eksblowfish}). Nie ma własnego numeru RFC.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1957\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8043\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Cecha} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Cecha} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Sól & 128 bitów, losowa dla każdego hasha — brak tablic tęczowych i jednakowych hashy dla tych samych haseł \\
+Współczynnik kosztu & Parametr \code{cost}: koszt obliczeniowy rośnie jak \code{2\textasciicircum{}cost}, więc można go podnosić wraz ze wzrostem mocy sprzętu (\emph{adaptacyjność}) \\
+Format & \code{\$2b\$\textless{}cost\textgreater{}\$\textless{}22 znaki soli\textgreater{}\textless{}31 znaków hasha\textgreater{}}, razem 60 znaków; sól i parametry są częścią zapisu \\
+Weryfikacja & Hasło jest haszowane z solą i kosztem z zapisanego hasha, a wyniki porównywane \\
+Ograniczenia & Maksymalnie 72 bajty hasła (reszta jest ignorowana), niewielkie zapotrzebowanie na pamięć, więc słabsza odporność na GPU/ASIC niż funkcje \emph{memory-hard} \\
+\end{longtable}}
+
+\textbf{Argon2 (RFC 9106).} Funkcja \emph{memory-hard}, zwycięzca konkursu Password Hashing Competition. Wariant \textbf{Argon2id} łączy odporność na ataki typu \emph{side-channel} z odpornością na GPU. Zapotrzebowanie na dużą pamięć utrudnia równoległe łamanie na wyspecjalizowanym sprzęcie. System używa profilu \emph{low-memory} z RFC 9106, który dla nowych haseł jest domyślny.
+
+\textbf{Migracja bcrypt \ensuremath{\rightarrow} Argon2.} System rozpoznaje oba formaty. Hash bcrypt (lub Argon2 ze słabszymi parametrami) jest poprawnie weryfikowany, a po udanym logowaniu — gdy aplikacja zna hasło jawne — zastępowany nowym hashem Argon2 (\code{needs\_\allowbreak{}rehash}). Użytkownik nie musi nic robić.
+
+\textbf{Polityka haseł.} Minimalna długość 15 znaków bez MFA i 8 znaków przy MFA odpowiada wytycznym NIST SP 800-63B (hasło jako jedyny składnik wymaga większej długości niż przy MFA), a lokalna lista zakazanych haseł odrzuca popularne wartości. Błędy logowania nie ujawniają, czy konto istnieje.
+
+\subsection{JWT — token sesji i autoryzacja}
+
+\textbf{Budowa (RFC 7519, RFC 7515).} JWT składa się z trzech części kodowanych w base64url i oddzielonych kropkami: \code{nagłówek.\allowbreak{}payload.\allowbreak{}podpis}. Nagłówek zawiera algorytm (\code{alg}), payload — \emph{claimy}, a podpis (JWS) chroni integralność obu pierwszych części. Payload \textbf{nie jest szyfrowany}: każdy posiadacz tokena może go odczytać, dlatego nie zawiera danych wrażliwych.
+
+\textbf{Podpis HS256 (RFC 7518).} Algorytm HMAC z SHA-256 używa jednego klucza symetrycznego (\code{SECRET\_\allowbreak{}KEY}) do podpisywania i weryfikacji. Klucz musi mieć długość co najmniej 256 bitów.
+
+\subsubsection*{Claimy w systemie}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1340\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8660\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Claim} & \textbf{Znaczenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Claim} & \textbf{Znaczenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{sub} & Identyfikator użytkownika (UUID) \\
+rola & \code{client} albo \code{technician} — podstawa autoryzacji (RBAC) \\
+typ tokena & \code{access}; odróżnia token dostępowy od innych rodzajów tokenów \\
+\code{iat}, \code{exp} & Czas wystawienia i wygaśnięcia (RFC 7519) \\
+\end{longtable}}
+
+\textbf{Przesyłanie (RFC 6750).} Token jest przekazywany w nagłówku \code{Authorization:\allowbreak{} Bearer \textless{}token\textgreater{}} . Każdy posiadacz tokena jest traktowany jak jego właściciel, dlatego RFC 6750 wymaga, aby cały ruch szedł przez TLS.
+
+\textbf{Weryfikacja przy każdym żądaniu.} Backend sprawdza podpis, termin ważności i typ tokena \code{access}, a następnie odczytuje \code{sub} i rolę. Wymaganie typu odpowiada zaleceniu RFC 8725 rozróżniania rodzajów tokenów.
+
+\textbf{Model sesji.} JWT jest bezstanowy, więc nie da się go unieważnić przed \code{exp}. Dlatego token dostępowy żyje krótko (15 minut), a długotrwałą sesję zapewnia nieprzezroczysty \textbf{refresh token} (30 dni), przechowywany w bazie wyłącznie jako hash, zużywany przy każdym odświeżeniu (rotacja) i unieważniany przy wylogowaniu, wyłączeniu MFA oraz użyciu kodu odzyskiwania (\ref{sec:tokens}).
+
+\subsubsection*{Zalecenia RFC 8725 istotne dla projektu}
+
+\begin{itemize}
+\item Wymuszać listę dozwolonych algorytmów przy weryfikacji i nigdy nie akceptować \code{none}.
+\item Przechowywać klucz podpisu poza repozytorium, w unikalnej losowej wartości dla każdego wdrożenia.
+\item Nie umieszczać w payloadzie danych wrażliwych.
+\item Pamiętać, że rola w tokenie zmienia się dopiero po wygaśnięciu starego tokena (maksymalnie 15 minut).
+\end{itemize}
+
+\subsection{Standardy pomocnicze}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.4018\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5982\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Mechanizm} & \textbf{Zastosowanie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Mechanizm} & \textbf{Zastosowanie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+HMAC (RFC 2104) z \code{SECRET\_\allowbreak{}KEY} & Klucz limitu logowań dla konta: adres e-mail nie jest przechowywany w magazynie limitów w postaci jawnej \\
+SHA-256 (FIPS 180-4) & Hashe refresh tokenów oraz wartości jednorazowych (wyzwania MFA, kody odzyskiwania, \code{state}, \code{nonce}, kody wymiany) \\
+Fernet (biblioteka \code{cryptography}) & Szyfrowanie sekretu TOTP w bazie (AES w trybie CBC z uwierzytelnieniem HMAC-SHA-256) \\
+Generator kryptograficzny (\code{secrets}) & Wartości losowe: wyzwania MFA, \code{state}, \code{nonce}, kody wymiany (256 bitów) \\
+Porównanie w stałym czasie (\code{hmac.\allowbreak{}compare\_\allowbreak{}digest}) & Porównywanie kodów TOTP \\
+\end{longtable}}
+
+\section{Zabezpieczenia i ochrona wdrożona}
+
+Rozdział zbiera mechanizmy ochronne działające w systemie. Opis protokołów i ich standardów znajduje się w rozdziale \ref{sec:protocols}.
+
+\subsection{Mapa zagrożeń i zabezpieczeń}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.4208\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5792\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Zagrożenie} & \textbf{Zabezpieczenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Zagrożenie} & \textbf{Zabezpieczenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Zgadywanie haseł, credential stuffing & Limity żądań, polityka haseł, ogólny błąd \code{401} \\
+Kradzież bazy danych & Hashe haseł (Argon2 / bcrypt), hashe tokenów i kodów, zaszyfrowany sekret TOTP, klucze publiczne zamiast sekretów WebAuthn \\
+Ponowne użycie kodu TOTP & Numer ostatniego kroku (\code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}), atomowy zapis \\
+Zgadywanie kodów drugiego składnika & Maks. 5 prób na wyzwanie, limity per konto i per IP \\
+Phishing drugiego składnika & WebAuthn (powiązanie z origin i RP ID) \\
+Powtórzenie asercji WebAuthn & Jednorazowy challenge, licznik podpisów \\
+Użycie challenge'a w złym celu lub w cudzym logowaniu & Pole \code{purpose}, powiązanie z wyzwaniem MFA \\
+Wyścigi (dwa żądania naraz) & Operacje atomowe: \code{DELETE .\allowbreak{}.\allowbreak{}.\allowbreak{} RETURNING}, \code{UPDATE} warunkowy, \code{SELECT .\allowbreak{}.\allowbreak{}.\allowbreak{} FOR UPDATE} \\
+Dodanie własnego czynnika przez przejęty token dostępowy & Ponowne uwierzytelnienie (hasło lub istniejący składnik) \\
+Wyciek tokena & Krótki czas życia tokena dostępowego, rotacja i unieważnianie refresh tokenów \\
+CSRF i podszywanie się w OAuth & \code{state}, \code{nonce}, jednorazowe kody wymiany \\
+Zalewanie bazy rekordami & Limit aktywnych challenge'ów, limity żądań, sprzątanie \\
+\end{longtable}}
+
+\subsection{Hasła}
+
+\begin{itemize}
+\item Nowe hashe Argon2 (profil RFC 9106 low-memory), zgodność z bcrypt i automatyczna aktualizacja hasha po udanym logowaniu (\ref{sec:passwords-proto}).
+\item Polityka: minimum 15 znaków bez MFA, 8 z MFA, lista zakazanych haseł.
+\item Wszystkie błędy logowania zwracają ten sam \code{401}; wartości o złym typie są traktowane jak błędne dane.
+\item Konta utworzone przez Google nie mają hasła (\code{password\_\allowbreak{}hash} ma wartość \code{NULL}) i nie logują się hasłem.
+\end{itemize}
+
+\subsection{Drugi składnik: TOTP}\label{sec:sec-totp}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.3265\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6735\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Zabezpieczenie} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Zabezpieczenie} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Szyfrowanie sekretu & Fernet, klucz wyprowadzany z \code{TOTP\_\allowbreak{}ENCRYPTION\_\allowbreak{}KEY}; klucz musi być ustawiony i różny od \code{SECRET\_\allowbreak{}KEY} (sprawdzane przy starcie aplikacji) \\
+Aktywacja dopiero po potwierdzeniu & Sekret zapisany podczas konfiguracji nie jest uznawany za poświadczenie, dopóki użytkownik nie potwierdzi kodu; niepotwierdzony sekret nie przechodzi weryfikacji \\
+Ochrona przed powtórzeniem & Kod przyjmowany tylko dla kroku nowszego niż \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step}; zapis jako warunkowy \code{UPDATE}, więc równoległe żądania z tym samym kodem nie przejdą oba \\
+Reset przy zmianie sekretu & Nowa konfiguracja i wyłączenie TOTP zerują \code{totp\_\allowbreak{}last\_\allowbreak{}used\_\allowbreak{}step} \\
+Ponowne uwierzytelnienie & Wyłączenie TOTP i dodanie TOTP do konta z innym składnikiem wymaga hasła albo kodu \\
+Porównanie kodów & W stałym czasie, bez przerywania po pierwszym trafieniu \\
+\end{longtable}}
+
+\subsection{Drugi składnik: WebAuthn}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2967\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7033\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Zabezpieczenie} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Zabezpieczenie} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Challenge jednorazowy i atomowy & Zużywany jednym \code{DELETE .\allowbreak{}.\allowbreak{}.\allowbreak{} RETURNING}; z dwóch równoległych żądań tylko jedno otrzyma challenge. Usunięcie jest zatwierdzane od razu, więc nieudana weryfikacja nie pozostawia challenge'a do ponownego użycia \\
+Wygaśnięcie & Sprawdzane po stronie bazy; wygasły challenge jest usuwany i odrzucany \\
+Cel (\code{purpose}) & Challenge z rejestracji nie zadziała przy logowaniu i odwrotnie (ograniczenie \code{CHECK} w bazie) \\
+Powiązanie challenge MFA & Challenge logowania drugim składnikiem jest przypisany do konkretnego wyzwania MFA; nowe opcje zastępują poprzednie \\
+Origin i RP ID & Weryfikowane względem \code{FRONTEND\_\allowbreak{}URL} i \code{DOMAIN}; asercja z innej domeny jest odrzucana \\
+Dozwolone klucze MFA & \code{allowCredentials} zawiera tylko klucze MFA danego użytkownika; konto bez nich dostaje \code{400}, żeby przeglądarka nie proponowała dowolnych kluczy wykrywalnych \\
+Licznik podpisów & Aktualizowany po każdym logowaniu; spadek powoduje odrzucenie asercji \\
+Duplikaty & \code{excludeCredentials}, klucz główny \code{credential\_\allowbreak{}id}; kolizja daje \code{409} \\
+Ponowne uwierzytelnienie & Dodanie klucza do konta z MFA i usunięcie klucza wymaga hasła albo istniejącego składnika; użytkownik bez hasła (konto Google) potwierdza kodem TOTP lub kodem odzyskiwania \\
+Limity zasobów & Maks. 10 poświadczeń każdego typu na konto; maks. 5 aktywnych challenge'ów na użytkownika i cel (najstarsze są usuwane) \\
+Weryfikacja użytkownika & Ustawienie jest zgodne między opcjami i weryfikacją w danym przepływie: MFA \code{discouraged}, passkey \code{required} \\
+Błędy & Klient dostaje ogólne komunikaty; szczegóły błędów biblioteki trafiają do logu serwera \\
+Walidacja wejścia & Niepoprawny UUID lub struktura poświadczenia daje \code{400}, a nie \code{500} \\
+\end{longtable}}
+
+\subsection{Kody odzyskiwania}
+
+\begin{itemize}
+\item Przechowywane wyłącznie jako hashe, każdy zużywany jednokrotnie (warunkowy \code{UPDATE}).
+\item Wydawane tylko raz, przy dodaniu pierwszego składnika, i usuwane po utracie ostatniego.
+\item Działają dla każdego konta z MFA, także tylko z kluczem WebAuthn.
+\item Użycie kodu unieważnia wszystkie refresh tokeny.
+\end{itemize}
+
+\subsection{Ograniczanie liczby żądań i prób}\label{sec:rate}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.4121\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1758\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4121\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Limit} & \textbf{Co się liczy} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Limit} & \textbf{Co się liczy} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{POST /\allowbreak{}login} — adres IP & 20 / 15 min & Tylko nieudane logowania (\code{401}); biuro za wspólnym NAT nie jest blokowane przez udane logowania \\
+\code{POST /\allowbreak{}login} — konto (klucz HMAC e-maila) & 10 / 15 min & Nieudane logowania \textbf{oraz} logowania, które otworzyły wyzwanie MFA; bez tego znający hasło mógłby bez ograniczeń tworzyć nowe wyzwania, a każde daje 5 prób kodu \\
+\code{POST /\allowbreak{}login/\allowbreak{}mfa} & 30 / 15 min na IP & Nieudane żądania \\
+\code{POST /\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} & 30 / 15 min na IP & Wszystkie żądania \\
+\code{POST /\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn} & 30 / 15 min na IP & Nieudane żądania \\
+\code{POST /\allowbreak{}login/\allowbreak{}webauthn/\allowbreak{}options} & 30 / 15 min na IP & Wszystkie żądania logowania passkey \\
+\code{POST /\allowbreak{}login/\allowbreak{}webauthn} & 30 / 15 min na IP & Nieudane logowania passkey \\
+Operacje wymagające ponownego uwierzytelnienia (konfiguracja i wyłączenie TOTP, opcje rejestracji klucza, usunięcie klucza) & 10 / 15 min na użytkownika & Odrzucone próby (\code{401}) \\
+Opcje rejestracji klucza i rejestracja (MFA lub passkey) & 20 / godz. na użytkownika & Wszystkie żądania \\
+Pojedyncze wyzwanie MFA & 5 prób & Każda próba TOTP, kodu odzyskiwania lub asercji; potem \code{423} \\
+\end{longtable}}
+
+Klucz „na użytkownika” to identyfikator użytkownika, a gdy nie jest jeszcze znany w momencie sprawdzania limitu — hash nagłówka \code{Authorization}.
+
+\begin{note}
+\textbf{Uwaga operacyjna.} Domyślny magazyn limitów \code{memory:\allowbreak{}/\allowbreak{}/\allowbreak{}} nie jest współdzielony między procesami i resetuje się po restarcie. Wiele instancji aplikacji wymaga wspólnego backendu wskazanego przez \code{RATELIMIT\_\allowbreak{}STORAGE\_\allowbreak{}URI}.
+\end{note}
+
+\subsection{Sesje, tokeny i kontrola dostępu}
+
+\begin{itemize}
+\item Chronione endpointy wymagają JWT jako \code{Bearer}; backend weryfikuje podpis, termin ważności i typ \code{access}.
+\item Endpointy technika sprawdzają rolę \code{technician}. Endpointy klienta filtrują zgłoszenia po identyfikatorze właściciela z tokena.
+\item Brak lub nieprawidłowy token zwraca \code{401}. Odmowa dostępu do zasobu lub roli jest w wybranych ścieżkach zwracana jako \code{404}, aby nie ujawniać istnienia zasobu.
+\item Refresh tokeny: wartość losowa, w bazie tylko SHA-256, rotacja przy każdym odświeżeniu, unieważnianie przy wylogowaniu, wyłączeniu TOTP, usunięciu klucza WebAuthn i użyciu kodu odzyskiwania.
+\item CORS ogranicza API do skonfigurowanych originów (domyślnie \code{http:\allowbreak{}/\allowbreak{}/\allowbreak{}localhost:\allowbreak{}5173}). CORS nie zastępuje uwierzytelniania ani autoryzacji.
+\end{itemize}
+
+\subsection{Google OAuth}
+
+\code{state} i \code{nonce} są losowane dla każdego przepływu i przechowywane w bazie jako hashe z czasem wygaśnięcia; \code{state} jest jednorazowy i zużywany. Błąd weryfikacji tokena lub niezgodność \code{nonce} zużywa \code{state}. Token ID Google jest weryfikowany biblioteką \code{google-\allowbreak{}auth} (podpis, wystawca, odbiorca, ważność), a konto jest akceptowane tylko z potwierdzonym adresem e-mail i tylko dla roli \code{client}. Kod wymiany dla frontendu jest jednorazowy, krótkotrwały i przechowywany jako hash, więc tokeny nie pojawiają się w adresie URL.
+
+\subsection{Higiena danych, błędów i sprzątanie}
+
+\begin{itemize}
+\item Wartości jednorazowe (wyzwania MFA, kody odzyskiwania, \code{state}, \code{nonce}, kody wymiany, refresh tokeny) są w bazie wyłącznie jako hashe.
+\item Challenge'e WebAuthn są jednorazowe i krótkotrwałe; nie stanowią sekretu, ale nie można ich użyć ponownie.
+\item Błędy weryfikacji WebAuthn nie ujawniają szczegółów biblioteki.
+\end{itemize}
+
+\subsection{Znane ograniczenia i ryzyka}\label{sec:limitations}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1890\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4055\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.4055\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Ryzyko} & \textbf{Zalecenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Ryzyko} & \textbf{Zalecenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Tokeny w \code{localStorage} & XSS w kontekście aplikacji może ujawnić access i refresh tokeny & Minimalizować ryzyko wstrzyknięcia skryptów, ograniczać dostęp do sekretów \\
+Limity logowania & Magazyn \code{memory:\allowbreak{}/\allowbreak{}/\allowbreak{}} jest lokalny dla procesu & Wspólny backend przez \code{RATELIMIT\_\allowbreak{}STORAGE\_\allowbreak{}URI} \\
+Transport & Brak TLS w konfiguracji repozytorium; WebAuthn działa tylko w bezpiecznym kontekście (HTTPS lub \code{localhost}) & HTTPS na reverse proxy, zabezpieczenie połączeń z bazą \\
+Statusy zgłoszeń & Brak macierzy przejść — technik ustawia dowolny status & Świadomie zaakceptować lub dodać walidację przejść w API \\
+\end{longtable}}
+
+\subsection{Wymagania operacyjne}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2413\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7587\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Wymaganie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Wymaganie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Konfiguracja & Zmienne środowiskowe; wzór w \code{.\allowbreak{}env.\allowbreak{}example}. Rzeczywiste sekrety nie mogą trafiać do repozytorium \\
+Sekrety & Wartość domyślna \code{SECRET\_\allowbreak{}KEY} (\code{change-\allowbreak{}me-\allowbreak{}in-\allowbreak{}development}) służy wyłącznie do developmentu. W każdym wdrożeniu należy ustawić unikalny, losowy sekret oraz osobny sekret szyfrujący TOTP \\
+WebAuthn & \code{DOMAIN} — domena RP (bez schematu i portu; jej zmiana unieważnia zarejestrowane klucze); \code{FRONTEND\_\allowbreak{}URL} — dokładny origin przeglądarki; \code{MFA\_\allowbreak{}CHALLENGE\_\allowbreak{}MINUTES} — ważność wyzwań \\
+Dostosowanie do środowiska & \code{SECRET\_\allowbreak{}KEY}, \code{TOTP\_\allowbreak{}ENCRYPTION\_\allowbreak{}KEY}, \code{DATABASE\_\allowbreak{}URL}, poświadczenia Google OAuth, \code{CORS\_\allowbreak{}ORIGINS}, \code{DOMAIN}, \code{FRONTEND\_\allowbreak{}URL}, czasy ważności \\
+Zadania cykliczne & \code{flask auth cleanup} z crona \\
+TLS & Repozytorium nie konfiguruje TLS (ani we Flasku, ani w \code{docker-\allowbreak{}compose.\allowbreak{}yml}). Ruch produkcyjny należy kierować przez HTTPS, np. z terminacją TLS na reverse proxy, a połączenia do bazy zabezpieczyć zgodnie z infrastrukturą \\
+\end{longtable}}
+
+\section{Najważniejsze endpointy}
+
+Wszystkie ścieżki mają prefiks \code{/\allowbreak{}api}.
+
+\subsection{Kontrola, konto i tokeny}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2335\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1675\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5990\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{GET /\allowbreak{}api/\allowbreak{}health} & Publiczny & Kontrola działania \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}register} & Publiczny & Rejestracja; zwraca tokeny (\code{201}) \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login} & Publiczny & E-mail i hasło; zwraca tokeny albo \code{\{mfa\_\allowbreak{}required, challenge\_\allowbreak{}id, methods\}} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa} & Publiczny (wyzwanie) & \code{challenge\_\allowbreak{}id} + \code{code} (TOTP lub kod odzyskiwania); zwraca tokeny \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}refresh} & Refresh token & Rotacja; zwraca nową parę tokenów \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}logout} & Refresh token & Unieważnia przekazany refresh token (\code{204}) \\
+\end{longtable}}
+
+\subsection{MFA: TOTP}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2832\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5541\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}setup} & Zalogowany & Zwraca \code{secret} i \code{provisioning\_\allowbreak{}uri}; przy koncie z innym składnikiem wymaga \code{password} lub \code{code} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}confirm} & Zalogowany & \code{code}; zwraca \code{recovery\_\allowbreak{}codes} (tylko przy pierwszym składniku, w przeciwnym razie \code{null}) \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}totp/\allowbreak{}disable} & Zalogowany & \code{password} lub \code{code} (TOTP / odzyskiwania); \code{204} \\
+\end{longtable}}
+
+\subsection{MFA: WebAuthn}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.3186\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5187\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} & Zalogowany & Opcje rejestracji; przy koncie z MFA wymaga \code{password} lub \code{code}; zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} i \code{options} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn} & Zalogowany & \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}, opcjonalnie \code{name}; zwraca \code{recovery\_\allowbreak{}codes} (lub \code{null}) i dane klucza \\
+\code{GET /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn} & Zalogowany & Lista kluczy: \code{id}, \code{name}, \code{device\_\allowbreak{}type}, \code{backed\_\allowbreak{}up}, \code{transports}, \code{last\_\allowbreak{}used} \\
+\code{PATCH /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}\textless{}id\textgreater{}} & Zalogowany & Zmiana nazwy (\code{name}) \\
+\code{DELETE /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}\textless{}id\textgreater{}} & Zalogowany & \code{password} lub \code{code}; zwraca \code{\{deleted, mfa\_\allowbreak{}disabled\}} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} & Publiczny (wyzwanie) & \code{challenge\_\allowbreak{}id}; zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} i \code{options} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}mfa/\allowbreak{}webauthn} & Publiczny (wyzwanie) & \code{challenge\_\allowbreak{}id}, \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}; zwraca tokeny \\
+\end{longtable}}
+
+\subsection{Passkeys}\label{sec:api-passkeys}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.3186\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.5187\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Endpoint} & \textbf{Dostęp} & \textbf{Opis} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}webauthn/\allowbreak{}login/\allowbreak{}create/\allowbreak{}options} & Zalogowany & Opcje rejestracji passkey; wymaga ponownego uwierzytelnienia; zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} i \code{options} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}webauthn/\allowbreak{}login/\allowbreak{}create} & Zalogowany & \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}; zapisuje passkey \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}webauthn/\allowbreak{}options} & Publiczny & Zwraca challenge i opcje logowania bez \code{allowCredentials} \\
+\code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}webauthn} & Publiczny & \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}; po weryfikacji zwraca tokeny \\
+\end{longtable}}
+
+Endpointy listowania, zmiany nazwy i usuwania z tabeli „Klucze WebAuthn” w sekcji \ref{sec:webauthn-management} są wspólne dla kluczy MFA i passkeys.
+
+\subsection{Google, profil i zgłoszenia}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1626\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.6062\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.2311\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Endpointy} & \textbf{Dostęp} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Endpointy} & \textbf{Dostęp} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Google & \code{GET /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}google/\allowbreak{}start}, \code{GET /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}google/\allowbreak{}callback}, \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}google/\allowbreak{}exchange} & Publiczny przepływ OAuth \\
+Profil & \code{/\allowbreak{}api/\allowbreak{}users/\allowbreak{}me} oraz operacje profilu & Zalogowany użytkownik \\
+Zgłoszenia klienta & \code{/\allowbreak{}api/\allowbreak{}tickets} i \code{/\allowbreak{}api/\allowbreak{}tickets/\allowbreak{}\textless{}uuid\textgreater{}} & Klient, tylko własne dane \\
+Zgłoszenia technika & \code{/\allowbreak{}api/\allowbreak{}technician/\allowbreak{}tickets} i \code{/\allowbreak{}api/\allowbreak{}technician/\allowbreak{}tickets/\allowbreak{}\textless{}uuid\textgreater{}} & Rola technika \\
+\end{longtable}}
+
+\subsection{Kody odpowiedzi w uwierzytelnianiu}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.1176\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.8824\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Kod} & \textbf{Znaczenie} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Kod} & \textbf{Znaczenie} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{400} & Niepoprawne dane wejściowe (typ, UUID, struktura poświadczenia) albo brak zarejestrowanego klucza przy logowaniu WebAuthn \\
+\code{401} & Błędne dane logowania, kod, challenge lub weryfikacja WebAuthn; brak ponownego uwierzytelnienia \\
+\code{404} & Brak użytkownika lub klucza \\
+\code{409} & Klucz już zarejestrowany albo przekroczony limit kluczy \\
+\code{423} & Wyzwanie MFA zablokowane po 5 próbach \\
+\code{429} & Przekroczony limit żądań \\
+\end{longtable}}
+
+Szczegóły żądań, odpowiedzi i uruchamiania znajdują się w głównym pliku \code{README.\allowbreak{}md} repozytorium. Pełny katalog endpointów klienta i technika jest zdefiniowany w \code{app/\allowbreak{}api/\allowbreak{}Client/\allowbreak{}} oraz \code{app/\allowbreak{}api/\allowbreak{}Technician/\allowbreak{}}.
+
+\section{Testy aplikacji}
+
+W trakcie wdrożenia przeprowadzone zostały testy aplikacji. Sprawdzono poprawność logiki biznesowej (brak możliwość dodania nowych komentarzy do zarchizowanego ticketu itp.). Sprawdzono działanie logowania rejestracji MFA itd.
+
+Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzygnięcie w pole zgłoszenia \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}) oraz podatność typu IDOR (Insecure Direct Obejct Reference), jak i BAC (Broken Access Control).
+
+Podczas testowania MFA zlokalizowano podatnośi:
+
+\begin{itemize}
+\item możliwe reużycie kodu TOTP po 1. udanym zalogowanu. Poprawiono aplikację sprawdzająć czy dany kod nie został użyty. 
+\item znaleziono też potencjalne podatność związane z Race Condition. Wprowadzono izolację wątków i wartości atomowe w newralgicznych miejscach
+\end{itemize}
+
+Podczas testowania logowania konta Google znaleziono:
+
+\begin{itemize}
+\item przepływ nie używał PKCE (Proof Key for Code Exchange), dodano code\_challenge 
+\item state nie był zapisywany po stronie serwera i nie był powiązany z esją przeglądarki. Potencjalne CSRF (Cross-Site Request Forgery). Powiązano state z ciasteczkiem ‘HTTpOnly’
+\end{itemize}
+
+\end{document}
