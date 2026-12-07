@@ -39,10 +39,14 @@ export function LoginPage() {
   const hasTotp = mfaMethods.includes("totp");
   const webAuthnSupported = isWebAuthnSupported();
 
-  async function passkeyAutofill() {
+  async function passkeyAutofill(ac: AbortController) {
     try {
       const { options, webauthn_challenge_id } = await getPasskeyLoginOptions();
-      const credential = await getWebAuthnCredential(options, { mediation: "conditional", signal: abortControllerRef.current.signal });
+      if (ac.signal.aborted) return;
+      const credential = await getWebAuthnCredential(options, {
+        mediation: "conditional",
+        signal: ac.signal,
+      });
       try {
         const profile = await loginWithPasskey(
           webauthn_challenge_id,
@@ -57,6 +61,7 @@ export function LoginPage() {
         );
       }
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       console.error("Autofill error", e);
     }
   }
@@ -67,18 +72,19 @@ export function LoginPage() {
       (await PublicKeyCredential.isConditionalMediationAvailable()) &&
       ac.signal.aborted === false
     ) {
-      await passkeyAutofill();
+      await passkeyAutofill(ac);
     }
-  };
+  }
 
   useEffect(() => {
+    if (challengeId) return;
     const ac = new AbortController();
     abortControllerRef.current = ac;
     passkeyAutofillOnload(ac);
     return () => {
       ac.abort();
-    }
-  }, []);
+    };
+  }, [challengeId]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -117,6 +123,7 @@ export function LoginPage() {
   async function handleWebAuthnMfa() {
     setError("");
     setPending(true);
+    abortControllerRef.current.abort("MFA security key login");
     try {
       const { webauthn_challenge_id, options } =
         await getWebAuthnLoginOptions(challengeId);

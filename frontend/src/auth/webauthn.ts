@@ -48,6 +48,9 @@ export function webAuthnErrorMessage(error: unknown): string {
     if (error.name === "NotSupportedError") {
       return "Your browser or device does not support this security key.";
     }
+    if (error.message.toLowerCase().includes("already pending")) {
+      return "A security key request is already pending in this browser (check other open tabs or system dialogs) and try again.";
+    }
     return error.message || "Security key operation failed.";
   }
   if (error instanceof Error) return error.message;

@@ -7,7 +7,7 @@
 - Norbert Luchowski
 ## Technologie
 
-- Python 3.11+
+- Python 3.12+
 - Flask
 - PostgreSQL 17
 - SQLAlchemy
@@ -20,7 +20,7 @@
 
 Wymagane:
 
-- Python 3.11 lub nowszy,
+- Python 3.12 lub nowszy,
 - Docker Desktop z Docker Compose,
 - Git.
 
