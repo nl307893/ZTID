@@ -879,7 +879,9 @@ def google_callback():
         return _oauth_error("invalid_token")
 
     nonce_hash = hash_auth_value(str(claims.get("nonce", "")))
-    if nonce_hash != oauth_state.nonce_hash:
+    if not oauth_state.nonce_hash or not hmac.compare_digest(
+            nonce_hash, oauth_state.nonce_hash
+    ):
         oauth_state.consumed_at = datetime.now(timezone.utc)
         session.commit()
         return _oauth_error("invalid_nonce")
