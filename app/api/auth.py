@@ -985,7 +985,8 @@ def refresh():
     return jsonify(
         access_token=create_access_token(row.id, row.role),
         refresh_token=new_refresh_token,
-        token_type="Bearer",  # nosec B106 (OAuth token type, RFC 6750)
+        # Bandit B106: "Bearer" is the OAuth token type, not a password.
+        token_type="Bearer",  # nosec B106
     )
 
 
@@ -1561,7 +1562,8 @@ def _tokens(user: User) -> ResponseReturnValue:
     return jsonify(
         access_token=create_access_token(user.id, user.role),
         refresh_token=create_refresh_token(user.id),
-        token_type="Bearer",  # nosec B106 (OAuth token type, RFC 6750)
+        # Bandit B106: "Bearer" is the OAuth token type, not a password.
+        token_type="Bearer",  # nosec B106
     )
 
 

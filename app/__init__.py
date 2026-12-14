@@ -47,6 +47,12 @@ def create_app(test_config: dict | None = None) -> Flask:
     def payload_too_large(_error):
         return jsonify(error="Payload too large"), 413
 
+    @app.after_request
+    def forbid_mime_sniffing(response):
+        # Stops browsers from rendering stored user input in JSON as HTML (XSS).
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
+
     app.json = CustomJSONProvider(app)
     limiter.init_app(app)
     init_app(app)

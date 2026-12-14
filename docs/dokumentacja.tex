@@ -1340,6 +1340,168 @@ Więcej szczegółów żądań, odpowiedzi i uruchamiania znajdują się w głó
 
 \section{Testy aplikacji}
 
+Aplikację przetestowano automatycznie (testy w katalogu \code{tests}) oraz ręcznie. Testy automatyczne napisano w bibliotece \code{unittest} i uruchamia je skrypt \code{test.\allowbreak{}ps1}: tworzy tymczasowy kontener PostgreSQL~17 w Dockerze, ustawia zmienną \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL}, wykonuje \code{python -m unittest discover -s tests -p \textquotedbl{}test\_*.py\textquotedbl{} -v}, a na końcu usuwa kontener. Testy wymagające bazy danych są pomijane, jeżeli zmienna \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL} nie jest ustawiona.
+
+\subsection{Testy automatyczne — podsumowanie}
+
+W 10 plikach znajduje się \textbf{50 testów}, które przechodzą w całości (\code{Ran 50 tests \ldots{} OK}, około 21~s). Trzy z nich wykonują dodatkowo w pętli \code{subTest} łącznie 19 przypadków z różnymi ładunkami ataków. Podział według rodzaju:
+
+\begin{itemize}
+\item \textbf{J — jednostkowe (4)}: testują pojedyncze funkcje (haszowanie i polityka haseł) bez aplikacji Flask i bez bazy danych.
+\item \textbf{IM — integracyjne API z zamockowaną bazą (21)}: wysyłają prawdziwe żądania HTTP przez klienta testowego Flaska, a warstwę bazy zastępują obiektem \code{Mock}. Sprawdzają routing, dekoratory autoryzacji, walidację, limity i nagłówki.
+\item \textbf{IB — integracyjne z prawdziwą bazą PostgreSQL (25)}: przechodzą całą ścieżkę: HTTP, logikę, SQLAlchemy, migracje Alembic i ograniczenia bazy danych.
+\end{itemize}
+
+Spośród 50 testów 15 (plik \code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.\allowbreak{}py}) dodano specjalnie do sprawdzania typowych podatności aplikacji webowych (sekcja~\ref{sec:vuln-tests}). Frontend nie ma testów automatycznych; jego odporność na XSS sprawdzono linterem ESLint (sekcja~\ref{sec:sast}) i testami ręcznymi.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.36\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.08\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.46\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Plik} & \textbf{Rodzaj} & \textbf{Liczba} & \textbf{Zakres} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Plik} & \textbf{Rodzaj} & \textbf{Liczba} & \textbf{Zakres} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\code{test\_\allowbreak{}password.py} & J & 1 & Haszowanie haseł \\
+\code{test\_\allowbreak{}password\_\allowbreak{}policy.py} & J & 3 & Polityka haseł \\
+\code{test\_\allowbreak{}health.py} & IM & 1 & Endpoint kontrolny \\
+\code{test\_\allowbreak{}login\_\allowbreak{}rate\_\allowbreak{}limit.py} & IM & 1 & Ograniczanie prób logowania \\
+\code{test\_\allowbreak{}auth\_\allowbreak{}security.py} & IM & 11 & Kontrola dostępu, MFA, OAuth \\
+\code{test\_\allowbreak{}auth.py} & IB & 7 & Uwierzytelnianie end-to-end \\
+\code{test\_\allowbreak{}database.py} & IB & 4 & Schemat i ograniczenia bazy \\
+\code{test\_\allowbreak{}seed.py} & IB & 1 & Dane demonstracyjne \\
+\code{test\_\allowbreak{}tickets.py} & IB & 6 & Obsługa zgłoszeń \\
+\code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py} & IM & 8 & Podatności (bez bazy) \\
+\code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py} & IB & 7 & Podatności (PostgreSQL) \\
+\midrule \textbf{Razem} & & \textbf{50} & J: 4, IM: 21, IB: 25 \\
+\end{longtable}}
+
+\subsection{Opis poszczególnych testów}
+
+Kolumna \emph{Rodzaj} używa oznaczeń J, IM i IB z poprzedniej sekcji.
+
+{\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.05\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.37\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.07\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.51\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rodzaj} & \textbf{Co sprawdza} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rodzaj} & \textbf{Co sprawdza} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}password.py}} — Haszowanie haseł} \\
+1 & \code{test\_\allowbreak{}hash\_\allowbreak{}password\_\allowbreak{}uses\_\allowbreak{}argon2\_\allowbreak{}and\_\allowbreak{}verifies\_\allowbreak{}password} & J & Hasło jest haszowane algorytmem Argon2id (prefiks \code{\$argon2id\$}); poprawne hasło przechodzi weryfikację, błędne nie. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}password\_\allowbreak{}policy.py}} — Polityka haseł} \\
+2 & \code{test\_\allowbreak{}password\_\allowbreak{}minimum\_\allowbreak{}depends\_\allowbreak{}on\_\allowbreak{}mfa} & J & Minimalna długość hasła: 15 znaków bez MFA i 8 z MFA (sprawdzane granice 14/15 i 7/8). \\
+3 & \code{test\_\allowbreak{}rejects\_\allowbreak{}blocklisted\_\allowbreak{}password\_\allowbreak{}case\_\allowbreak{}insensitively} & J & Hasło z listy zakazanych (\code{PasswordPassword}) jest odrzucane niezależnie od wielkości liter. \\
+4 & \code{test\_\allowbreak{}accepts\_\allowbreak{}long\_\allowbreak{}unicode\_\allowbreak{}password\_\allowbreak{}with\_\allowbreak{}spaces\_\allowbreak{}without\_\allowbreak{}truncating} & J & Długie hasło (co najmniej 64 znaki) ze znakami Unicode, emoji i spacjami jest akceptowane i haszowane bez obcinania; to samo hasło bez spacji na brzegach nie pasuje do skrótu. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}health.py}} — Endpoint kontrolny} \\
+5 & \code{test\_\allowbreak{}health\_\allowbreak{}returns\_\allowbreak{}application\_\allowbreak{}status\_\allowbreak{}without\_\allowbreak{}login} & IM & \code{GET /api/health} bez logowania zwraca 200 i \code{\{\textquotedbl{}status\textquotedbl{}: \textquotedbl{}ok\textquotedbl{}\}} jako JSON. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}login\_\allowbreak{}rate\_\allowbreak{}limit.py}} — Ograniczanie prób logowania} \\
+6 & \code{test\_\allowbreak{}failed\_\allowbreak{}login\_\allowbreak{}attempts\_\allowbreak{}are\_\allowbreak{}limited\_\allowbreak{}by\_\allowbreak{}account\_\allowbreak{}and\_\allowbreak{}ip} & IM & Po 10 nieudanych logowaniach na jedno konto (także przy innej wielkości liter w e-mailu) kolejna próba zwraca 429, a inne konto nadal 401; po 20 nieudanych próbach z jednego adresu IP — 429 dla dowolnego konta (ochrona przed brute force i password spraying). \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}auth\_\allowbreak{}security.py}} — Kontrola dostępu, MFA, OAuth} \\
+7 & \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}access\_\allowbreak{}technician\_\allowbreak{}ticket\_\allowbreak{}routes} & IM & Token klienta na \code{/api/technician/tickets} zwraca 404 (zasób ukryty przed nieuprawnioną rolą). \\
+8 & \code{test\_\allowbreak{}technician\_\allowbreak{}can\_\allowbreak{}access\_\allowbreak{}technician\_\allowbreak{}ticket\_\allowbreak{}routes} & IM & Token technika ma dostęp do tej samej trasy (200, pusta lista). \\
+9 & \code{test\_\allowbreak{}registration\_\allowbreak{}rejects\_\allowbreak{}short\_\allowbreak{}and\_\allowbreak{}blocklisted\_\allowbreak{}passwords} & IM & Rejestracja z hasłem 14-znakowym lub z listy zakazanych zwraca 400, a baza danych nie jest w ogóle odpytywana. \\
+10 & \code{test\_\allowbreak{}password\_\allowbreak{}change\_\allowbreak{}enforces\_\allowbreak{}mfa\_\allowbreak{}dependent\_\allowbreak{}minimum} & IM & Zmiana hasła: bez MFA 14 znaków — 400, 15 — 204; z MFA 7 znaków — 400, 8 — 204. \\
+11 & \code{test\_\allowbreak{}locked\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}returns\_\allowbreak{}423} & IM & Wyzwanie MFA po 5 nieudanych próbach zwraca 423 Locked i zostaje oznaczone jako zużyte. \\
+12 & \code{test\_\allowbreak{}missing\_\allowbreak{}or\_\allowbreak{}expired\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Nieistniejące lub wygasłe wyzwanie MFA zwraca 401. \\
+13 & \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}unknown\_\allowbreak{}state} & IM & Callback Google z nieznanym parametrem \code{state} przekierowuje z \code{oauth\_error=invalid\_state} (ochrona przed CSRF). \\
+14 & \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}nonce\_\allowbreak{}mismatch} & IM & Niezgodny \code{nonce} w ID tokenie kończy się \code{oauth\_error=invalid\_nonce}, a \code{state} zostaje zużyty (ochrona przed powtórzeniem tokenu). \\
+15 & \code{test\_\allowbreak{}oauth\_\allowbreak{}exchange\_\allowbreak{}code\_\allowbreak{}can\_\allowbreak{}only\_\allowbreak{}be\_\allowbreak{}used\_\allowbreak{}once} & IM & Jednorazowy kod wymiany po logowaniu Google: pierwsze użycie 200, drugie 401. \\
+16 & \code{test\_\allowbreak{}password\_\allowbreak{}backed\_\allowbreak{}user\_\allowbreak{}can\_\allowbreak{}disable\_\allowbreak{}mfa\_\allowbreak{}with\_\allowbreak{}totp\_\allowbreak{}code} & IM & Wyłączenie TOTP poprawnym kodem TOTP zwraca 204 i czyści flagi MFA użytkownika. \\
+17 & \code{test\_\allowbreak{}password\_\allowbreak{}backed\_\allowbreak{}user\_\allowbreak{}can\_\allowbreak{}disable\_\allowbreak{}mfa\_\allowbreak{}with\_\allowbreak{}password} & IM & Wyłączenie TOTP poprawnym hasłem zwraca 204 i czyści flagi MFA użytkownika. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}auth.py}} — Uwierzytelnianie end-to-end} \\
+18 & \code{test\_\allowbreak{}register\_\allowbreak{}login\_\allowbreak{}refresh\_\allowbreak{}and\_\allowbreak{}logout} & IB & Pełny cykl: rejestracja (201, access i refresh token), logowanie, odświeżenie tokenu; ponowne użycie starego refresh tokenu zwraca 401 (rotacja); wylogowanie 204. \\
+19 & \code{test\_\allowbreak{}register\_\allowbreak{}and\_\allowbreak{}login\_\allowbreak{}validate\_\allowbreak{}credentials} & IB & Niepoprawny e-mail i za krótkie hasło przy rejestracji — 400; błędne hasło przy logowaniu — 401. \\
+20 & \code{test\_\allowbreak{}totp\_\allowbreak{}setup\_\allowbreak{}confirm\_\allowbreak{}and\_\allowbreak{}login\_\allowbreak{}challenge} & IB & Konfiguracja TOTP, potwierdzenie kodem, wydanie 10 kodów odzyskiwania; logowanie zwraca wyzwanie MFA, a kod z następnego kroku czasowego daje tokeny. \\
+21 & \code{test\_\allowbreak{}recovery\_\allowbreak{}code\_\allowbreak{}can\_\allowbreak{}only\_\allowbreak{}be\_\allowbreak{}used\_\allowbreak{}once} & IB & Kod odzyskiwania działa tylko raz; drugie użycie zwraca 401. \\
+22 & \code{test\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}locks\_\allowbreak{}after\_\allowbreak{}five\_\allowbreak{}invalid\_\allowbreak{}codes} & IB & Pięć błędnych kodów MFA — 401, szósta próba — 423 (blokada wyzwania). \\
+23 & \code{test\_\allowbreak{}expired\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}is\_\allowbreak{}rejected} & IB & Wyzwanie z \code{expires\_at} w przeszłości jest odrzucane (401). \\
+24 & \code{test\_\allowbreak{}password\_\allowbreak{}user\_\allowbreak{}can\_\allowbreak{}disable\_\allowbreak{}mfa\_\allowbreak{}with\_\allowbreak{}totp\_\allowbreak{}code} & IB & Wyłączenie MFA kodem TOTP na prawdziwej bazie zwraca 204. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}database.py}} — Schemat i ograniczenia bazy} \\
+25 & \code{test\_\allowbreak{}database\_\allowbreak{}is\_\allowbreak{}created\_\allowbreak{}with\_\allowbreak{}related\_\allowbreak{}tables} & IB & Migracje tworzą tabele \code{users} i \code{tickets}; \code{tickets.\allowbreak{}client\_id} jest kluczem obcym do \code{users}. \\
+26 & \code{test\_\allowbreak{}ticket\_\allowbreak{}requires\_\allowbreak{}existing\_\allowbreak{}user} & IB & Zgłoszenie z nieistniejącym \code{client\_id} jest odrzucane (\code{IntegrityError}). \\
+27 & \code{test\_\allowbreak{}database\_\allowbreak{}rejects\_\allowbreak{}invalid\_\allowbreak{}email} & IB & Ograniczenie \code{CHECK} odrzuca niepoprawny adres e-mail. \\
+28 & \code{test\_\allowbreak{}database\_\allowbreak{}rejects\_\allowbreak{}empty\_\allowbreak{}ticket\_\allowbreak{}fields} & IB & Tytuł złożony z samych spacji jest odrzucany przez ograniczenie \code{CHECK}. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}seed.py}} — Dane demonstracyjne} \\
+29 & \code{test\_\allowbreak{}seed\_\allowbreak{}creates\_\allowbreak{}client\_\allowbreak{}and\_\allowbreak{}technician\_\allowbreak{}idempotently} & IB & Dwukrotne uruchomienie seedowania tworzy dokładnie jednego klienta i jednego technika. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}tickets.py}} — Obsługa zgłoszeń} \\
+30 & \code{test\_\allowbreak{}requires\_\allowbreak{}authentication} & IB & \code{GET} i \code{POST /api/tickets} bez tokenu zwracają 401. \\
+31 & \code{test\_\allowbreak{}create\_\allowbreak{}and\_\allowbreak{}get\_\allowbreak{}ticket} & IB & Utworzenie zgłoszenia (201, status \code{new}) i jego odczyt (200). \\
+32 & \code{test\_\allowbreak{}validation\_\allowbreak{}errors} & IB & Pusty tytuł i niedozwolony priorytet zwracają 400. \\
+33 & \code{test\_\allowbreak{}client\_\allowbreak{}sees\_\allowbreak{}only\_\allowbreak{}own\_\allowbreak{}tickets} & IB & Klient B nie widzi zgłoszenia klienta A na liście, a odczyt po identyfikatorze zwraca 404 (IDOR). \\
+34 & \code{test\_\allowbreak{}ticket\_\allowbreak{}not\_\allowbreak{}found} & IB & Nieprawidłowy identyfikator zgłoszenia zwraca 404. \\
+35 & \code{test\_\allowbreak{}client\_\allowbreak{}can\_\allowbreak{}update\_\allowbreak{}comment\_\allowbreak{}and\_\allowbreak{}delete\_\allowbreak{}new\_\allowbreak{}ticket} & IB & Edycja tytułu, dodanie i odczyt komentarza oraz usunięcie nowego zgłoszenia (204). \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py}} — Podatności (bez bazy)} \\
+36 & \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}alg\_\allowbreak{}none\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Niepodpisany token z \code{alg=none} i rolą technika zwraca 401. \\
+37 & \code{test\_\allowbreak{}jwt\_\allowbreak{}signed\_\allowbreak{}with\_\allowbreak{}other\_\allowbreak{}key\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Token podpisany kluczem atakującego zwraca 401. \\
+38 & \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}tampered\_\allowbreak{}role\_\allowbreak{}claim\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Zmiana roli na \code{technician} w ważnym tokenie bez ponownego podpisania zwraca 401. \\
+39 & \code{test\_\allowbreak{}jwt\_\allowbreak{}of\_\allowbreak{}other\_\allowbreak{}type\_\allowbreak{}or\_\allowbreak{}expired\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Token typu \code{refresh}, token wygasły i brak tokenu — każdy zwraca 401. \\
+40 & \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}url\_\allowbreak{}path\_\allowbreak{}never\_\allowbreak{}reaches\_\allowbreak{}database} & IM & 5 ładunków SQL injection w ścieżce \code{/api/tickets/<id>} zwraca 404, a sesja bazy danych nie jest wywoływana (konwerter \code{uuid}). \\
+41 & \code{test\_\allowbreak{}cors\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}allow\_\allowbreak{}untrusted\_\allowbreak{}origin} & IM & Obcy \code{Origin} nie dostaje nagłówka \code{Access-Control-Allow-Origin}, zaufany frontend dostaje. \\
+42 & \code{test\_\allowbreak{}oversized\_\allowbreak{}request\_\allowbreak{}body\_\allowbreak{}is\_\allowbreak{}rejected} & IM & Ciało żądania większe niż \code{MAX\_CONTENT\_LENGTH} (256~KiB) zwraca 413 (ochrona przed DoS). \\
+43 & \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} & IM & Odpowiedź JSON zawiera nagłówek \code{X-Content-Type-Options: nosniff}. \\
+\rowcolor{black!8}\multicolumn{4}{l}{\textbf{\code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py}} — Podatności (PostgreSQL)} \\
+44 & \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}bypass\_\allowbreak{}authentication} & IB & 5 ładunków SQL injection w polu e-mail i 5 w polu hasła (10 przypadków) zwraca 401 bez tokenu. \\
+45 & \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}stored\_\allowbreak{}as\_\allowbreak{}plain\_\allowbreak{}text} & IB & Ładunki \code{\textquotesingle{}; DROP TABLE tickets; --} i \code{UNION SELECT} zapisują się i wracają dosłownie; tabela nadal istnieje, a odpowiedź nie zawiera skrótów haseł. \\
+46 & \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data} & IB & 4 ładunki XSS (\code{<script>}, \code{<img onerror>}, \code{<svg onload>}, \code{javascript:}) w tytule, opisie, komentarzu i imieniu są zwracane wyłącznie jako \code{application/\allowbreak{}json} z \code{nosniff}; przy renderowaniu React traktuje je jako tekst. \\
+47 & \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}modify\_\allowbreak{}or\_\allowbreak{}comment\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}ticket} & IB & Atakujący wykonuje \code{PATCH}, \code{DELETE}, dodanie i odczyt komentarzy na cudzym zgłoszeniu — wszystko zwraca 404, zgłoszenie pozostaje bez zmian (IDOR). \\
+48 & \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}read\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}profile} & IB & Odczyt cudzego profilu \code{/api/users/<id>} zwraca 404, własnego — 200 (IDOR). \\
+49 & \code{test\_\allowbreak{}mass\_\allowbreak{}assignment\_\allowbreak{}cannot\_\allowbreak{}escalate\_\allowbreak{}role\_\allowbreak{}or\_\allowbreak{}ticket\_\allowbreak{}fields} & IB & Pole \code{role=technician} przy rejestracji jest ignorowane (token z rolą \code{client}, trasy technika — 404); pola \code{status}, \code{client\_id}, \code{technician\_id} przy tworzeniu zgłoszenia są ignorowane. \\
+50 & \code{test\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}reveal\_\allowbreak{}whether\_\allowbreak{}account\_\allowbreak{}exists} & IB & Błędne hasło dla istniejącego i nieistniejącego konta daje identyczny kod i treść odpowiedzi (brak enumeracji kont). \\
+\end{longtable}}
+
+\subsection{Testy podatności (OWASP Top 10)}\label{sec:vuln-tests}
+
+Testy w \code{tests/\allowbreak{}test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.\allowbreak{}py} symulują ataki typowe dla aplikacji webowych. Ładunki SQL injection obejmują m.in. \code{\textquotesingle{} OR \textquotesingle{}1\textquotesingle{}=\textquotesingle{}1}, \code{admin\textquotesingle{}-{}-}, \code{\textquotesingle{}; DROP TABLE users; -{}-} i \code{UNION SELECT}, a ładunki XSS — \code{<script>}, \code{<img onerror>}, \code{<svg onload>} i \code{javascript:}. Poniższa tabela łączy każdą podatność z testami, które ją sprawdzają (także testami istniejącymi wcześniej).
+
+{\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.36\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.32\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Podatność} & \textbf{OWASP Top 10 (2021)} & \textbf{Testy} & \textbf{Mechanizm obrony / wynik} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Podatność} & \textbf{OWASP Top 10 (2021)} & \textbf{Testy} & \textbf{Mechanizm obrony / wynik} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+SQL injection & A03 Injection & \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}bypass\_\allowbreak{}authentication}, \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}stored\_\allowbreak{}as\_\allowbreak{}plain\_\allowbreak{}text}, \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}url\_\allowbreak{}path\_\allowbreak{}never\_\allowbreak{}reaches\_\allowbreak{}database} & Zapytania przez SQLAlchemy z parametrami wiązanymi, konwerter \code{uuid} w trasach. Brak podatności. \\
+Stored XSS & A03 Injection & \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data}, \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} & API zwraca wyłącznie JSON, React escapuje tekst przy renderowaniu, ESLint blokuje \code{dangerouslySetInnerHTML}. Wykryto brak nagłówka \code{nosniff} — poprawiono. \\
+IDOR / Broken Access Control & A01 Broken Access Control & \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}modify\_\allowbreak{}or\_\allowbreak{}comment\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}ticket}, \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}read\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}profile}, \code{test\_\allowbreak{}client\_\allowbreak{}sees\_\allowbreak{}only\_\allowbreak{}own\_\allowbreak{}tickets}, \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}access\_\allowbreak{}technician\_\allowbreak{}ticket\_\allowbreak{}routes} & Każde zapytanie filtruje po \code{client\_id} z tokenu, role sprawdza \code{roles\_required}; odpowiedź 404 nie zdradza istnienia zasobu. Brak podatności. \\
+Mass assignment / eskalacja uprawnień & A01 Broken Access Control & \code{test\_\allowbreak{}mass\_\allowbreak{}assignment\_\allowbreak{}cannot\_\allowbreak{}escalate\_\allowbreak{}role\_\allowbreak{}or\_\allowbreak{}ticket\_\allowbreak{}fields} & Endpointy kopiują tylko jawnie dozwolone pola; rola przy rejestracji jest zawsze ustawiana na klienta. Brak podatności. \\
+Fałszowanie JWT & A02 Cryptographic Failures, A07 & \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}alg\_\allowbreak{}none\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}signed\_\allowbreak{}with\_\allowbreak{}other\_\allowbreak{}key\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}tampered\_\allowbreak{}role\_\allowbreak{}claim\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}of\_\allowbreak{}other\_\allowbreak{}type\_\allowbreak{}or\_\allowbreak{}expired\_\allowbreak{}is\_\allowbreak{}rejected} & Dekodowanie z \code{algorithms=[HS256]}, weryfikacja podpisu, \code{exp} i \code{type}. Brak podatności. \\
+Brute force / password spraying & A07 Identification and Authentication Failures & \code{test\_\allowbreak{}failed\_\allowbreak{}login\_\allowbreak{}attempts\_\allowbreak{}are\_\allowbreak{}limited\_\allowbreak{}by\_\allowbreak{}account\_\allowbreak{}and\_\allowbreak{}ip}, \code{test\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}locks\_\allowbreak{}after\_\allowbreak{}five\_\allowbreak{}invalid\_\allowbreak{}codes}, \code{test\_\allowbreak{}locked\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}returns\_\allowbreak{}423} & Limity na konto i adres IP, blokada wyzwania MFA po 5 próbach. Brak podatności. \\
+Enumeracja kont & A07 Identification and Authentication Failures & \code{test\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}reveal\_\allowbreak{}whether\_\allowbreak{}account\_\allowbreak{}exists} & Identyczny kod i treść odpowiedzi. Uwaga: czas odpowiedzi może się różnić (patrz niżej). \\
+CSRF i powtórzenie w OAuth & A01, A07 & \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}unknown\_\allowbreak{}state}, \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}nonce\_\allowbreak{}mismatch}, \code{test\_\allowbreak{}oauth\_\allowbreak{}exchange\_\allowbreak{}code\_\allowbreak{}can\_\allowbreak{}only\_\allowbreak{}be\_\allowbreak{}used\_\allowbreak{}once} & \code{state} powiązany z ciasteczkiem, weryfikacja \code{nonce}, jednorazowe kody. Brak podatności. \\
+Błędna konfiguracja CORS & A05 Security Misconfiguration & \code{test\_\allowbreak{}cors\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}allow\_\allowbreak{}untrusted\_\allowbreak{}origin} & Lista dozwolonych źródeł z \code{CORS\_ORIGINS}. Brak podatności. \\
+DoS przez duże żądania & A05 Security Misconfiguration & \code{test\_\allowbreak{}oversized\_\allowbreak{}request\_\allowbreak{}body\_\allowbreak{}is\_\allowbreak{}rejected} & \code{MAX\_CONTENT\_LENGTH} = 256~KiB. Brak podatności. \\
+\end{longtable}}
+
+\subsubsection*{Problemy wykryte przez testy podatności}
+
+\begin{itemize}
+\item \textbf{Brak nagłówka \code{X-Content-Type-Options: nosniff}} (testy \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} i \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data} początkowo nie przechodziły). Bez tego nagłówka przeglądarka może potraktować odpowiedź JSON zawierającą zapisany przez użytkownika kod HTML jako stronę HTML (XSS przez MIME sniffing). \emph{Decyzja:} poprawka w kodzie — funkcja \code{after\_\allowbreak{}request} w \code{app/\allowbreak{}\_\_init\_\_.\allowbreak{}py} dodaje nagłówek do każdej odpowiedzi. \emph{Weryfikacja:} oba testy przechodzą.
+\item \textbf{Różnica czasu odpowiedzi przy logowaniu} (ryzyko zaakceptowane, test sprawdza tylko treść odpowiedzi). Dla nieistniejącego konta serwer nie wykonuje kosztownej weryfikacji Argon2, więc odpowiada szybciej niż przy błędnym haśle do istniejącego konta. Pozwala to w teorii ustalić, czy dany e-mail jest zarejestrowany. Ryzyko ogranicza limit prób logowania; pełną ochronę dałaby weryfikacja hasła względem stałego, fikcyjnego skrótu, gdy użytkownik nie istnieje.
+\end{itemize}
+
+\subsection{Testy manualne}
+
 W trakcie wdrożenia przeprowadzone zostały testy aplikacji. Sprawdzono poprawność logiki biznesowej (brak możliwość dodania nowych komentarzy do zarchizowanego ticketu itp.). Sprawdzono działanie logowania rejestracji MFA itd.
 
 Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzygnięcie w pole zgłoszenia \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}) oraz podatności typu BAC (Broken Access Control), głównie problemem IDOR (Insecure Direct Obejct Reference) 
@@ -1388,7 +1550,7 @@ Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~26 & Wywołanie \code{su
 Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~40 & Jak wyżej — wywołanie \code{flask --app app run}. & Uzasadniony fałszywy alarm (stałe argumenty, bez powłoki). Oznaczono \code{\# nosec B603}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~988 & Możliwe hasło zapisane na stałe w argumencie funkcji (\code{token\_type=\textquotedbl{}Bearer\textquotedbl{}}). & Uzasadniony fałszywy alarm: \code{Bearer} to typ tokenu OAuth~2.0 (RFC~6750) zwracany przy odświeżaniu tokenów, a nie sekret. Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~1564 & Jak wyżej — odpowiedź po udanym logowaniu. & Uzasadniony fałszywy alarm (typ tokenu, nie hasło). Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
-Bandit (ostrzeżenie parsera) & \code{SyntaxWarning}: invalid escape sequence \code{\textquotedbl{}\textbackslash{}.\textquotedbl{}} & \code{db/\allowbreak{}migrations/\allowbreak{}versions/\allowbreak{}20261111\_\allowbreak{}0001\_\allowbreak{}create\_\allowbreak{}schema.\allowbreak{}py}, l.~34 & Nieprawidłowa sekwencja ucieczki w wyrażeniu regularnym ograniczenia \code{users\_\allowbreak{}email\_\allowbreak{}format\_\allowbreak{}check}. Kolejne wersje Pythona zamienią ostrzeżenie na błąd składni — migracja przestałaby się ładować, a ograniczenie poprawności adresu e-mail nie zostałoby utworzone. & Poprawka w kodzie: \code{\textbackslash{}.} zamieniono na \code{\textbackslash{}\textbackslash{}.} — wynikowe SQL jest identyczne. & Bandit nie wyświetla ostrzeżenia; \code{python -W error::SyntaxWarning} parsuje plik bez błędu; testy na PostgreSQL (w tym migracje) — 35/35 OK. \\
+Bandit (ostrzeżenie parsera) & \code{SyntaxWarning}: invalid escape sequence \code{\textquotedbl{}\textbackslash{}.\textquotedbl{}} & \code{db/\allowbreak{}migrations/\allowbreak{}versions/\allowbreak{}20261111\_\allowbreak{}0001\_\allowbreak{}create\_\allowbreak{}schema.\allowbreak{}py}, l.~34 & Nieprawidłowa sekwencja ucieczki w wyrażeniu regularnym ograniczenia \code{users\_\allowbreak{}email\_\allowbreak{}format\_\allowbreak{}check}. Kolejne wersje Pythona zamienią ostrzeżenie na błąd składni — migracja przestałaby się ładować, a ograniczenie poprawności adresu e-mail nie zostałoby utworzone. & Poprawka w kodzie: \code{\textbackslash{}.} zamieniono na \code{\textbackslash{}\textbackslash{}.} — wynikowe SQL jest identyczne. & Bandit nie wyświetla ostrzeżenia; \code{python -W error::SyntaxWarning} parsuje plik bez błędu; testy na PostgreSQL (w tym migracje) przechodzą (wówczas 35/35, obecnie 50/50). \\
 \end{longtable}}
 
 \subsection{Analiza składu oprogramowania (SCA)}\label{sec:sca}

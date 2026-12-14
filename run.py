@@ -24,7 +24,8 @@ def main() -> None:
         venv.EnvBuilder(with_pip=True).create(VENV_DIR)
 
     print("Instalowanie zależności...")
-    subprocess.check_call(  # nosec B603 (constant argv, no user input)
+    # Bandit B603: constant argv (venv python + fixed args), no user input.
+    subprocess.check_call(  # nosec B603
         [
             str(venv_python),
             "-m",
@@ -38,7 +39,8 @@ def main() -> None:
     )
 
     print("Uruchamianie aplikacji pod adresem http://127.0.0.1:5000")
-    subprocess.check_call(  # nosec B603 (constant argv, no user input)
+    # Bandit B603: constant argv (venv python + fixed args), no user input.
+    subprocess.check_call(  # nosec B603
         [str(venv_python), "-m", "flask", "--app", "app", "run"],
         cwd=ROOT_DIR,
     )
