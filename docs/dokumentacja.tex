@@ -1360,16 +1360,14 @@ Podczas testowania logowania konta Google znaleziono:
 
 \subsection{Statyczna analiza bezpieczeństwa (linter)}\label{sec:sast}
 
-Kod backendu i frontendu przeanalizowano narzędziami statycznej analizy bezpieczeństwa (SAST) oraz skanerami znanych podatności w zależnościach:
+Kod backendu i frontendu przeanalizowano linterami bezpieczeństwa (SAST):
 
 \begin{itemize}
 \item \textbf{Bandit 1.9.4} — linter bezpieczeństwa Pythona, uruchamiany na katalogach \code{app}, \code{db} i pliku \code{run.py} (3667 linii kodu):\\ \code{python -m bandit -r app db run.py}
-\item \textbf{pip-audit 2.10.1} — sprawdza zależności z \code{requirements.\allowbreak{}txt} w bazie PyPI Advisory/OSV:\\ \code{python -m pip\_audit -r requirements.txt}
 \item \textbf{ESLint 9} z wtyczkami \code{eslint-\allowbreak{}plugin-\allowbreak{}security}, \code{eslint-\allowbreak{}plugin-\allowbreak{}no-\allowbreak{}unsanitized} oraz regułami \code{react/\allowbreak{}no-\allowbreak{}danger}, \code{react/\allowbreak{}jsx-\allowbreak{}no-\allowbreak{}script-\allowbreak{}url}, \code{react/\allowbreak{}jsx-\allowbreak{}no-\allowbreak{}target-\allowbreak{}blank}, \code{no-\allowbreak{}eval}, \code{no-\allowbreak{}implied-\allowbreak{}eval}, \code{no-\allowbreak{}new-\allowbreak{}func} (konfiguracja \code{frontend/\allowbreak{}eslint.\allowbreak{}config.\allowbreak{}js}, 27 plików \code{.ts}/\code{.tsx}):\\ \code{npm run lint:security}
-\item \textbf{npm audit} — sprawdza zależności z \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbreak{}json}:\\ \code{npm audit}
 \end{itemize}
 
-ESLint nie zgłosił żadnego problemu (frontend nie używa \code{dangerouslySetInnerHTML}, \code{eval}, \code{innerHTML} ani linków \code{javascript:}), a \code{npm audit} nie znalazł podatności (\code{found 0 vulnerabilities}). Wszystkie zgłoszenia dotyczyły backendu i zebrano je w tabeli poniżej. Numery linii odpowiadają kodowi w chwili skanowania.
+ESLint nie zgłosił żadnego problemu (frontend nie używa \code{dangerouslySetInnerHTML}, \code{eval}, \code{innerHTML} ani linków \code{javascript:}). Wszystkie zgłoszenia dotyczyły backendu i zebrano je w tabeli poniżej. Numery linii odpowiadają kodowi w chwili skanowania.
 
 {\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.09\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.23\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.21\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.19\linewidth-2\tabcolsep\relax}}
@@ -1385,13 +1383,61 @@ ESLint nie zgłosił żadnego problemu (frontend nie używa \code{dangerouslySet
 \endfoot
 \bottomrule
 \endlastfoot
-pip-audit & PYSEC-2026-2275 (CVE-2026-25645, GHSA-gc5v-m9x4-r6x2) & biblioteka \code{requests} 2.32.5 (\code{requirements.\allowbreak{}txt}, l.~12 i zdublowany wpis \code{requests>=2.32} w l.~18) & \code{requests.\allowbreak{}utils.\allowbreak{}extract\_\allowbreak{}zipped\_\allowbreak{}paths()} rozpakowuje pliki do katalogu tymczasowego pod przewidywalną nazwą i używa istniejącego pliku bez sprawdzenia. Lokalny atakujący z prawem zapisu do katalogu tymczasowego może podstawić złośliwy plik. Aplikacja nie wywołuje tej funkcji bezpośrednio (używa \code{requests.\allowbreak{}get} w \code{app/\allowbreak{}database.\allowbreak{}py}), więc ryzyko praktyczne jest niskie. & Aktualizacja biblioteki do \code{requests==2.34.2} (poprawka od 2.33.0); usunięto zdublowany wpis, przez który pip-audit zgłaszał problem dwukrotnie. & Ponowny \code{pip\_audit -r requirements.txt}: \code{No known vulnerabilities found}; testy (\code{test.ps1}) — 35/35 OK. \\
 Bandit & B404 (CWE-78) & \code{run.\allowbreak{}py}, l.~1 & Import modułu \code{subprocess} — możliwe wstrzyknięcie poleceń systemowych, jeśli argumenty pochodzą od użytkownika. & Uzasadniony fałszywy alarm: lokalny skrypt startowy, uruchamia wyłącznie stałe listy argumentów bez powłoki. Oznaczono \code{\# nosec B404}. & Ponowny \code{bandit -r app db run.py}: \code{No issues identified}, zgłoszenie widoczne w liczniku wyłączonych przez \code{\#nosec}. \\
 Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~26 & Wywołanie \code{subprocess.\allowbreak{}check\_\allowbreak{}call} bez \code{shell=True} — narzędzie przypomina o sprawdzeniu, czy argumenty nie pochodzą z niezaufanego źródła. & Uzasadniony fałszywy alarm: argumenty to ścieżka do Pythona z \code{.venv} i stała lista (\code{pip install -r requirements.txt}), brak danych od użytkownika. Oznaczono \code{\# nosec B603}. & Jak wyżej — Bandit nie zgłasza problemu. \\
 Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~40 & Jak wyżej — wywołanie \code{flask --app app run}. & Uzasadniony fałszywy alarm (stałe argumenty, bez powłoki). Oznaczono \code{\# nosec B603}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~988 & Możliwe hasło zapisane na stałe w argumencie funkcji (\code{token\_type=\textquotedbl{}Bearer\textquotedbl{}}). & Uzasadniony fałszywy alarm: \code{Bearer} to typ tokenu OAuth~2.0 (RFC~6750) zwracany przy odświeżaniu tokenów, a nie sekret. Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~1564 & Jak wyżej — odpowiedź po udanym logowaniu. & Uzasadniony fałszywy alarm (typ tokenu, nie hasło). Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
 Bandit (ostrzeżenie parsera) & \code{SyntaxWarning}: invalid escape sequence \code{\textquotedbl{}\textbackslash{}.\textquotedbl{}} & \code{db/\allowbreak{}migrations/\allowbreak{}versions/\allowbreak{}20261111\_\allowbreak{}0001\_\allowbreak{}create\_\allowbreak{}schema.\allowbreak{}py}, l.~34 & Nieprawidłowa sekwencja ucieczki w wyrażeniu regularnym ograniczenia \code{users\_\allowbreak{}email\_\allowbreak{}format\_\allowbreak{}check}. Kolejne wersje Pythona zamienią ostrzeżenie na błąd składni — migracja przestałaby się ładować, a ograniczenie poprawności adresu e-mail nie zostałoby utworzone. & Poprawka w kodzie: \code{\textbackslash{}.} zamieniono na \code{\textbackslash{}\textbackslash{}.} — wynikowe SQL jest identyczne. & Bandit nie wyświetla ostrzeżenia; \code{python -W error::SyntaxWarning} parsuje plik bez błędu; testy na PostgreSQL (w tym migracje) — 35/35 OK. \\
+\end{longtable}}
+
+\subsection{Analiza składu oprogramowania (SCA)}\label{sec:sca}
+
+Zależności backendu i frontendu sprawdzono pod kątem znanych podatności (CVE/GHSA/PYSEC) narzędziami SCA właściwymi dla każdego ekosystemu. Oba narzędzia analizują pełne drzewo zależności, łącznie z zależnościami przechodnimi:
+
+\begin{itemize}
+\item \textbf{pip-audit 2.10.1} (Python, backend) — rozwiązuje zależności z \code{requirements.\allowbreak{}txt} tak jak \code{pip} i porównuje je z bazą PyPI Advisory/OSV:\\ \code{python -m pip\_audit -r requirements.txt}\\ Dodatkowo sprawdzono pakiety faktycznie zainstalowane w \code{.venv} (\code{python -m pip\_audit}).
+\item \textbf{npm audit} (npm 11.19, frontend) — porównuje \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbreak{}json} z bazą GitHub Advisory Database:\\ \code{npm audit} (wszystkie zależności) oraz \code{npm audit --omit=dev} (tylko te trafiające do aplikacji).
+\end{itemize}
+
+Skan wykonano dwukrotnie: na stanie sprzed poprawek (commit \code{6e34da0}) i na stanie aktualnym.
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.25\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Narzędzie} & \textbf{Zakres} & \textbf{Przed poprawkami} & \textbf{Stan aktualny} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Narzędzie} & \textbf{Zakres} & \textbf{Przed poprawkami} & \textbf{Stan aktualny} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+pip-audit & 44 pakiety (17 bezpośrednich + przechodnie) & 1 podatność (\code{requests} 2.32.5) & 0 podatności \\
+npm audit & 358 pakietów (41 produkcyjnych, 318 deweloperskich) & 0 podatności & 0 podatności \\
+\end{longtable}}
+
+Zgłoszenia i podjęte decyzje:
+
+{\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.09\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.23\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.21\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.19\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Narzędzie} & \textbf{Identyfikator} & \textbf{Miejsce} & \textbf{Opis ryzyka} & \textbf{Decyzja} & \textbf{Weryfikacja} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Narzędzie} & \textbf{Identyfikator} & \textbf{Miejsce} & \textbf{Opis ryzyka} & \textbf{Decyzja} & \textbf{Weryfikacja} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+pip-audit & PYSEC-2026-2275 (CVE-2026-25645, GHSA-gc5v-m9x4-r6x2) & biblioteka \code{requests} 2.32.5 (\code{requirements.\allowbreak{}txt}, l.~12 oraz zdublowany wpis \code{requests>=2.32} w l.~18) & \code{requests.\allowbreak{}utils.\allowbreak{}extract\_\allowbreak{}zipped\_\allowbreak{}paths()} rozpakowuje pliki do katalogu tymczasowego pod przewidywalną nazwą i używa istniejącego pliku bez sprawdzenia. Lokalny atakujący z prawem zapisu do katalogu tymczasowego może podstawić złośliwy plik, który zostanie wczytany zamiast właściwego. Aplikacja nie wywołuje tej funkcji bezpośrednio (używa \code{requests.\allowbreak{}get} w \code{app/\allowbreak{}database.\allowbreak{}py}), więc ryzyko praktyczne jest niskie. & Aktualizacja biblioteki do \code{requests==2.34.2} (poprawka od 2.33.0). Usunięto zdublowany wpis, przez który pip-audit zgłaszał problem dwukrotnie. & Ponowny \code{pip\_audit -r requirements.txt} oraz skan \code{.venv}: \code{No known vulnerabilities found}; \code{pip show requests} — 2.34.2; testy (\code{test.ps1}) przechodzą. \\
+npm audit & — & \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbreak{}json} & Brak zgłoszeń (\code{found 0 vulnerabilities}) w zależnościach produkcyjnych (\code{react}, \code{react-\allowbreak{}dom}, \code{react-\allowbreak{}router-\allowbreak{}dom}, \code{axios}, \code{qrcode.\allowbreak{}react}) i deweloperskich (\code{vite}, \code{typescript}, \code{eslint}). & Brak działań. & \code{npm audit} oraz \code{npm audit --omit=dev}: \code{found 0 vulnerabilities}. \\
 \end{longtable}}
 
 \end{document}
