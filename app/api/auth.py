@@ -453,7 +453,10 @@ def mfa_webauthn_list() -> ResponseReturnValue:
         return _error("User not found", 404)
     credentials = user.webauthn_credentials
     icons = session.execute(
-        select(WebAuthnCredential.aaguid, KnownAuthenticators.icon)
+        select(KnownAuthenticators.aaguid, KnownAuthenticators.icon)
+        .join(
+            WebAuthnCredential, WebAuthnCredential.aaguid == KnownAuthenticators.aaguid
+        )
         .where(WebAuthnCredential.user_id == user.id, KnownAuthenticators.icon != None)
         .distinct()
     )
@@ -882,7 +885,7 @@ def google_callback():
 
     nonce_hash = hash_auth_value(str(claims.get("nonce", "")))
     if not oauth_state.nonce_hash or not hmac.compare_digest(
-            nonce_hash, oauth_state.nonce_hash
+        nonce_hash, oauth_state.nonce_hash
     ):
         oauth_state.consumed_at = datetime.now(timezone.utc)
         session.commit()
