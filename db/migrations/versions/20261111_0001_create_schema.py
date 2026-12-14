@@ -31,7 +31,7 @@ def upgrade() -> None:
             role user_role NOT NULL DEFAULT 'client',
             created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CONSTRAINT users_email_format_check
-                CHECK (email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+                CHECK (email ~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$'),
             CONSTRAINT users_password_hash_not_empty_check
                 CHECK (length(btrim(password_hash)) > 0),
             CONSTRAINT users_first_name_not_empty_check

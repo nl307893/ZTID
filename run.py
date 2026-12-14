@@ -1,4 +1,5 @@
-import subprocess
+# Bandit B404: only constant argv lists are executed below, never a shell.
+import subprocess  # nosec B404
 import sys
 import venv
 from pathlib import Path
@@ -23,7 +24,7 @@ def main() -> None:
         venv.EnvBuilder(with_pip=True).create(VENV_DIR)
 
     print("Instalowanie zależności...")
-    subprocess.check_call(
+    subprocess.check_call(  # nosec B603 (constant argv, no user input)
         [
             str(venv_python),
             "-m",
@@ -37,7 +38,7 @@ def main() -> None:
     )
 
     print("Uruchamianie aplikacji pod adresem http://127.0.0.1:5000")
-    subprocess.check_call(
+    subprocess.check_call(  # nosec B603 (constant argv, no user input)
         [str(venv_python), "-m", "flask", "--app", "app", "run"],
         cwd=ROOT_DIR,
     )
