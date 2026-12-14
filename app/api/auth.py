@@ -765,6 +765,7 @@ def login_webauthn_verify() -> ResponseReturnValue:
 
 
 @auth_bp.get("/google/start")
+@limiter.limit("20 per 15 minutes")
 def google_start():
 
     client_id = current_app.config["GOOGLE_CLIENT_ID"]
@@ -819,6 +820,7 @@ def google_start():
 
 
 @auth_bp.get("/google/callback")
+@limiter.limit("30 per 15 minutes")
 def google_callback():
     state = request.args.get("state")
     code = request.args.get("code")
@@ -941,6 +943,7 @@ def google_callback():
 
 
 @auth_bp.post("/google/exchange")
+@limiter.limit("30 per 15 minutes", deduct_when=_is_failure)
 def google_exchange():
     data = request.get_json(silent=True) or {}
     code = data.get("code") if isinstance(data, dict) else None
