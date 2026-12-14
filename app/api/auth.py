@@ -862,15 +862,19 @@ def google_callback():
     try:
         token = google.fetch_token(
             "https://oauth2.googleapis.com/token",
-            authorization_response=request.url,
+            code=code,
             code_verifier=oauth_state.code_verifier,
         )
         claims = id_token.verify_oauth2_token(
             token["id_token"],
             google_requests.Request(),
             current_app.config["GOOGLE_CLIENT_ID"],
+            clock_skew_in_seconds=10,
         )
     except Exception:
+        current_app.logger.warning(
+            "Google OAuth token exchange/verification failed", exc_info=True
+        )
         oauth_state.consumed_at = datetime.now(timezone.utc)
         session.commit()
         return _oauth_error("invalid_token")

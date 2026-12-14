@@ -46,7 +46,7 @@
   before skip=8pt,after skip=8pt}
 
 \title{\bfseries Dokumentacja Techniczna}
-\author{}
+\author{Michał Barcik, Krzysztof Dziembała, Adam Grelewicz, Norbert Luchowski}
 \date{\today}
 
 \begin{document}
@@ -164,7 +164,7 @@ Główne przypadki użycia i granicę systemu. Funkcje Google OAuth oraz MFA są
 \endlastfoot
 Klient & Rejestracja, logowanie, logowanie przez Google, potwierdzenie MFA (TOTP, klucz WebAuthn lub kod odzyskiwania), konfiguracja MFA, zarządzanie kluczami WebAuthn (lista, zmiana nazwy, usunięcie), profil, przeglądanie własnych zgłoszeń, tworzenie / edycja / usuwanie zgłoszeń, komentarze \\
 Technik & Logowanie, potwierdzenie MFA, konfiguracja MFA i zarządzanie kluczami, profil, przeglądanie i przypisywanie zgłoszeń, zmiana statusu / kategorii / priorytetu, komentarze, historia statusów \\
-Google Identity & Uwierzytelnienie w przepływie „Zaloguj przez Google” \\
+Google Identity & Uwierzytelnienie w przepływie "Zaloguj przez Google" \\
 Urządzenie uwierzytelniające & Klucz bezpieczeństwa lub passkey: tworzy parę kluczy i podpisuje challenge w procesie WebAuthn \\
 \end{longtable}}
 
@@ -195,7 +195,7 @@ Sekwencja logowania:
 \begin{enumerate}
 \item API normalizuje/sanityzuje adres e-mail (usuwa spacje brzegowe, zamienia na małe litery) i wyszukuje konto. Wartości o niepoprawnym typie (np. nie tekst) są traktowane jak błędne dane logowania.
 \item Weryfikuje hasło. Błędne dane zwracają ogólny błąd \code{401}, bez rozróżniania nieistniejącego konta od nieprawidłowego hasła.
-\item Jeśli zapis hasła wymaga aktualizacji (inny algorytm lub słabsze parametry), hasło jest ponownie haszowane przy udanym logowaniu.
+\item Jeśli zapis hasła wymaga aktualizacji (migracja z bcrypta na argon), hasło jest ponownie haszowane przy udanym logowaniu.
 \item Gdy konto nie ma drugiego składnika, API wystawia access token JWT i refresh token. Gdy ma co najmniej jeden (TOTP lub klucz WebAuthn), wydaje krótkotrwałe wyzwanie MFA wraz z listą dostępnych metod (\code{methods}: \code{totp}, \code{webauthn}) zamiast tokenów.
 \item Użytkownik potwierdza wyzwanie jedną z metod:
 \begin{itemize}
@@ -339,7 +339,7 @@ Ochrona przed powtórzeniem & \code{totp\_\allowbreak{}last\_\allowbreak{}used\_
 \subsection{WebAuthn — rejestracja klucza}
 
 \begin{enumerate}
-\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} — wymaga zalogowania. Jeśli konto ma już jakiś drugi składnik, wymaga też hasła albo kodu (ponowne uwierzytelnienie). API sprawdza limit 10 kluczy na konto, generuje opcje rejestracji i losowy challenge, zapisuje go w \code{WEBAUTHN\_\allowbreak{}CHALLENGES} z celem \code{register} i zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} oraz opcje. Opcje zawierają m.in. identyfikator RP (\code{DOMAIN}), nazwę „Service desk”, identyfikator użytkownika (16 bajtów UUID) oraz listę już zarejestrowanych kluczy (\code{excludeCredentials}), aby nie dodać tego samego klucza dwa razy.
+\item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn/\allowbreak{}options} — wymaga zalogowania. Jeśli konto ma już jakiś drugi składnik, wymaga też hasła albo kodu (ponowne uwierzytelnienie). API sprawdza limit 10 kluczy na konto, generuje opcje rejestracji i losowy challenge, zapisuje go w \code{WEBAUTHN\_\allowbreak{}CHALLENGES} z celem \code{register} i zwraca \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id} oraz opcje. Opcje zawierają m.in. identyfikator RP (\code{DOMAIN}), nazwę "Service desk", identyfikator użytkownika (16 bajtów UUID) oraz listę już zarejestrowanych kluczy (\code{excludeCredentials}), aby nie dodać tego samego klucza dwa razy.
 \item Przeglądarka wywołuje \code{navigator.\allowbreak{}credentials.\allowbreak{}create(\allowbreak{})}. Użytkownik potwierdza gestem na kluczu (dotknięcie, biometria lub PIN). Authenticator tworzy nową parę kluczy powiązaną z domeną.
 \item \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\allowbreak{}webauthn} — body: \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential} i opcjonalnie \code{name}. API atomowo zużywa challenge (cel \code{register}, ważność, właściciel), a potem weryfikuje odpowiedź: zgodność challenge, origin (\code{FRONTEND\_\allowbreak{}URL}), identyfikator RP, flagi i strukturę danych authenticatora.
 \item API zapisuje klucz publiczny i metadane (identyfikator, licznik podpisów, AAGUID, transporty, typ urządzenia, informację o kopii zapasowej, nazwę). Jeśli to pierwszy drugi składnik, włącza MFA (\code{mfa\_\allowbreak{}enabled\_\allowbreak{}at}) i generuje kody odzyskiwania zwracane jednorazowo.
@@ -525,7 +525,7 @@ Usunięcie & \code{DELETE /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}mfa/\
 \code{google\_\allowbreak{}subject}, \code{auth\_\allowbreak{}provider} & Powiązanie z Google; \code{auth\_\allowbreak{}provider} \ensuremath{\in} \code{password}, \code{google}, \code{linked} \\
 \end{longtable}}
 
-Informacja „czy konto ma MFA” jest obliczana: TOTP włączone \textbf{lub} co najmniej jeden klucz w \code{WEBAUTHN\_\allowbreak{}CREDENTIALS}. Nie jest to osobna kolumna.
+Informacja "czy konto ma MFA" jest obliczana: TOTP włączone \textbf{lub} co najmniej jeden klucz w \code{WEBAUTHN\_\allowbreak{}CREDENTIALS}. Nie jest to osobna kolumna.
 
 \subsection{\texorpdfstring{\code{WEBAUTHN\_\allowbreak{}CREDENTIALS}}{WEBAUTHN\_CREDENTIALS}}
 
@@ -816,7 +816,7 @@ Weryfikator \textbf{nie może} przyjąć drugi raz kodu zaakceptowanego wcześni
 Ograniczanie zgadywania (RFC 4226) & Limit 5 prób na wyzwanie MFA oraz limity żądań (\ref{sec:rate}) \\
 \end{longtable}}
 
-\textbf{Właściwości i ograniczenia.} TOTP nie wymaga łączności aplikacji z serwerem i działa z dowolną aplikacją uwierzytelniającą. Sekret musi być jednak przechowywany po stronie serwera (stąd szyfrowanie w bazie, \ref{sec:sec-totp}), a kod można wyłudzić phishingiem i przekazać w czasie rzeczywistym — tej wady nie ma WebAuthn (\ref{sec:webauthn-proto}).
+\textbf{Właściwości i ograniczenia.} TOTP nie wymaga łączności aplikacji z serwerem i działa z dowolną aplikacją uwierzytelniającą. Sekret musi być jednak przechowywany po stronie serwera (stąd szyfrowanie w bazi). W porównaniu do WebAuthn, TOTP jest nadal podatny na phishing.
 
 \subsection{WebAuthn — klucze bezpieczeństwa}\label{sec:webauthn-proto}
 
@@ -1021,8 +1021,8 @@ Zalewanie bazy rekordami & Limit aktywnych challenge'ów, limity żądań, sprz�
 \subsection{Hasła}
 
 \begin{itemize}
-\item Nowe hashe Argon2 (profil RFC 9106 low-memory), zgodność z bcrypt i automatyczna aktualizacja hasha po udanym logowaniu (\ref{sec:passwords-proto}).
-\item Polityka: minimum 15 znaków bez MFA, 8 z MFA, lista zakazanych haseł.
+\item Nowe hashe Argon2 (profil RFC 9106 low-memory), zgodność z bcrypt i automatyczna aktualizacja hasha po udanym logowaniu.
+\item Polityka: minimum 15 znaków bez MFA, 8 z MFA, ("sztuczna") lista zakazanych haseł.
 \item Wszystkie błędy logowania zwracają ten sam \code{401}; wartości o złym typie są traktowane jak błędne dane.
 \item Konta utworzone przez Google nie mają hasła (\code{password\_\allowbreak{}hash} ma wartość \code{NULL}) i nie logują się hasłem.
 \end{itemize}
@@ -1067,7 +1067,7 @@ Porównanie kodów & W stałym czasie, bez przerywania po pierwszym trafieniu \\
 \endfoot
 \bottomrule
 \endlastfoot
-Challenge jednorazowy i atomowy & Zużywany jednym \code{DELETE .\allowbreak{}.\allowbreak{}.\allowbreak{} RETURNING}; z dwóch równoległych żądań tylko jedno otrzyma challenge. Usunięcie jest zatwierdzane od razu, więc nieudana weryfikacja nie pozostawia challenge'a do ponownego użycia \\
+Challenge jednorazowy i atomowy & Z dwóch równoległych żądań tylko jedno otrzyma challenge. Usunięcie jest zatwierdzane od razu, więc nieudana weryfikacja nie pozostawia challenge'a do ponownego użycia \\
 Wygaśnięcie & Sprawdzane po stronie bazy; wygasły challenge jest usuwany i odrzucany \\
 Cel (\code{purpose}) & Challenge z rejestracji nie zadziała przy logowaniu i odwrotnie (ograniczenie \code{CHECK} w bazie) \\
 Powiązanie challenge MFA & Challenge logowania drugim składnikiem jest przypisany do konkretnego wyzwania MFA; nowe opcje zastępują poprzednie \\
@@ -1079,7 +1079,6 @@ Ponowne uwierzytelnienie & Dodanie klucza do konta z MFA i usunięcie klucza wym
 Limity zasobów & Maks. 10 poświadczeń każdego typu na konto; maks. 5 aktywnych challenge'ów na użytkownika i cel (najstarsze są usuwane) \\
 Weryfikacja użytkownika & Ustawienie jest zgodne między opcjami i weryfikacją w danym przepływie: MFA \code{discouraged}, passkey \code{required} \\
 Błędy & Klient dostaje ogólne komunikaty; szczegóły błędów biblioteki trafiają do logu serwera \\
-Walidacja wejścia & Niepoprawny UUID lub struktura poświadczenia daje \code{400}, a nie \code{500} \\
 \end{longtable}}
 
 \subsection{Kody odzyskiwania}
@@ -1119,10 +1118,10 @@ Opcje rejestracji klucza i rejestracja (MFA lub passkey) & 20 / godz. na użytko
 Pojedyncze wyzwanie MFA & 5 prób & Każda próba TOTP, kodu odzyskiwania lub asercji; potem \code{423} \\
 \end{longtable}}
 
-Klucz „na użytkownika” to identyfikator użytkownika, a gdy nie jest jeszcze znany w momencie sprawdzania limitu — hash nagłówka \code{Authorization}.
+Klucz "na użytkownika" to identyfikator użytkownika, a gdy nie jest jeszcze znany w momencie sprawdzania limitu — hash nagłówka \code{Authorization}.
 
 \begin{note}
-\textbf{Uwaga operacyjna.} Domyślny magazyn limitów \code{memory:\allowbreak{}/\allowbreak{}/\allowbreak{}} nie jest współdzielony między procesami i resetuje się po restarcie. Wiele instancji aplikacji wymaga wspólnego backendu wskazanego przez \code{RATELIMIT\_\allowbreak{}STORAGE\_\allowbreak{}URI}.
+\textbf{Uwaga produkcyjna} Domyślny magazyn limitów \code{memory:\allowbreak{}/\allowbreak{}/\allowbreak{}} nie jest współdzielony między procesami i resetuje się po restarcie. Wiele instancji aplikacji wymaga wspólnego backendu wskazanego przez \code{RATELIMIT\_\allowbreak{}STORAGE\_\allowbreak{}URI}.
 \end{note}
 
 \subsection{Sesje, tokeny i kontrola dostępu}
@@ -1139,7 +1138,7 @@ Klucz „na użytkownika” to identyfikator użytkownika, a gdy nie jest jeszcz
 
 \code{state} i \code{nonce} są losowane dla każdego przepływu i przechowywane w bazie jako hashe z czasem wygaśnięcia; \code{state} jest jednorazowy i zużywany. Błąd weryfikacji tokena lub niezgodność \code{nonce} zużywa \code{state}. Token ID Google jest weryfikowany biblioteką \code{google-\allowbreak{}auth} (podpis, wystawca, odbiorca, ważność), a konto jest akceptowane tylko z potwierdzonym adresem e-mail i tylko dla roli \code{client}. Kod wymiany dla frontendu jest jednorazowy, krótkotrwały i przechowywany jako hash, więc tokeny nie pojawiają się w adresie URL.
 
-\subsection{Higiena danych, błędów i sprzątanie}
+\subsection{Bezpieczne przechowywanie sekretów i wartości jednorazowych}
 
 \begin{itemize}
 \item Wartości jednorazowe (wyzwania MFA, kody odzyskiwania, \code{state}, \code{nonce}, kody wymiany, refresh tokeny) są w bazie wyłącznie jako hashe.
@@ -1169,7 +1168,7 @@ Transport & Brak TLS w konfiguracji repozytorium; WebAuthn działa tylko w bezpi
 Statusy zgłoszeń & Brak macierzy przejść — technik ustawia dowolny status & Świadomie zaakceptować lub dodać walidację przejść w API \\
 \end{longtable}}
 
-\subsection{Wymagania operacyjne}
+\subsection{Wymagania do wdrożenia na produkcję}
 
 {\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.2413\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.7587\linewidth-2\tabcolsep\relax}}
@@ -1289,7 +1288,7 @@ Wszystkie ścieżki mają prefiks \code{/\allowbreak{}api}.
 \code{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login/\allowbreak{}webauthn} & Publiczny & \code{webauthn\_\allowbreak{}challenge\_\allowbreak{}id}, \code{credential}; po weryfikacji zwraca tokeny \\
 \end{longtable}}
 
-Endpointy listowania, zmiany nazwy i usuwania z tabeli „Klucze WebAuthn” w sekcji \ref{sec:webauthn-management} są wspólne dla kluczy MFA i passkeys.
+Endpointy listowania, zmiany nazwy i usuwania z tabeli "Klucze WebAuthn"  w sekcji  są wspólne dla kluczy MFA i passkeys.
 
 \subsection{Google, profil i zgłoszenia}
 
@@ -1337,13 +1336,13 @@ Zgłoszenia technika & \code{/\allowbreak{}api/\allowbreak{}technician/\allowbre
 \code{429} & Przekroczony limit żądań \\
 \end{longtable}}
 
-Szczegóły żądań, odpowiedzi i uruchamiania znajdują się w głównym pliku \code{README.\allowbreak{}md} repozytorium. Pełny katalog endpointów klienta i technika jest zdefiniowany w \code{app/\allowbreak{}api/\allowbreak{}Client/\allowbreak{}} oraz \code{app/\allowbreak{}api/\allowbreak{}Technician/\allowbreak{}}.
+Więcej szczegółów żądań, odpowiedzi i uruchamiania znajdują się w głównym pliku \code{README.\allowbreak{}md} repozytorium. 
 
 \section{Testy aplikacji}
 
 W trakcie wdrożenia przeprowadzone zostały testy aplikacji. Sprawdzono poprawność logiki biznesowej (brak możliwość dodania nowych komentarzy do zarchizowanego ticketu itp.). Sprawdzono działanie logowania rejestracji MFA itd.
 
-Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzygnięcie w pole zgłoszenia \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}) oraz podatność typu IDOR (Insecure Direct Obejct Reference), jak i BAC (Broken Access Control).
+Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzygnięcie w pole zgłoszenia \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}) oraz podatności typu BAC (Broken Access Control), głównie problemem IDOR (Insecure Direct Obejct Reference) 
 
 Podczas testowania MFA zlokalizowano podatnośi:
 
@@ -1356,7 +1355,7 @@ Podczas testowania logowania konta Google znaleziono:
 
 \begin{itemize}
 \item przepływ nie używał PKCE (Proof Key for Code Exchange), dodano code\_challenge 
-\item state nie był zapisywany po stronie serwera i nie był powiązany z esją przeglądarki. Potencjalne CSRF (Cross-Site Request Forgery). Powiązano state z ciasteczkiem ‘HTTpOnly’
+\item state nie był zapisywany po stronie serwera i nie był powiązany z sesją przeglądarki. Potencjalne CSRF (Cross-Site Request Forgery). Powiązano state z ciasteczkiem ‘HTTpOnly’
 \end{itemize}
 
 \end{document}
