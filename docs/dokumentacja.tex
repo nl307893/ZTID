@@ -1493,13 +1493,6 @@ Błędna konfiguracja CORS & A05 Security Misconfiguration & \code{test\_\allowb
 DoS przez duże żądania & A05 Security Misconfiguration & \code{test\_\allowbreak{}oversized\_\allowbreak{}request\_\allowbreak{}body\_\allowbreak{}is\_\allowbreak{}rejected} & \code{MAX\_CONTENT\_LENGTH} = 256~KiB. Brak podatności. \\
 \end{longtable}}
 
-\subsubsection*{Problemy wykryte przez testy podatności}
-
-\begin{itemize}
-\item \textbf{Brak nagłówka \code{X-Content-Type-Options: nosniff}} (testy \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} i \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data} początkowo nie przechodziły). Bez tego nagłówka przeglądarka może potraktować odpowiedź JSON zawierającą zapisany przez użytkownika kod HTML jako stronę HTML (XSS przez MIME sniffing). \emph{Decyzja:} poprawka w kodzie — funkcja \code{after\_\allowbreak{}request} w \code{app/\allowbreak{}\_\_init\_\_.\allowbreak{}py} dodaje nagłówek do każdej odpowiedzi. \emph{Weryfikacja:} oba testy przechodzą.
-\item \textbf{Różnica czasu odpowiedzi przy logowaniu} (ryzyko zaakceptowane, test sprawdza tylko treść odpowiedzi). Dla nieistniejącego konta serwer nie wykonuje kosztownej weryfikacji Argon2, więc odpowiada szybciej niż przy błędnym haśle do istniejącego konta. Pozwala to w teorii ustalić, czy dany e-mail jest zarejestrowany. Ryzyko ogranicza limit prób logowania; pełną ochronę dałaby weryfikacja hasła względem stałego, fikcyjnego skrótu, gdy użytkownik nie istnieje.
-\end{itemize}
-
 \subsection{Testy manualne}
 
 W trakcie wdrożenia przeprowadzone zostały testy aplikacji. Sprawdzono poprawność logiki biznesowej (brak możliwość dodania nowych komentarzy do zarchizowanego ticketu itp.). Sprawdzono działanie logowania rejestracji MFA itd.
@@ -1509,7 +1502,7 @@ Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzy
 Podczas testowania MFA zlokalizowano podatnośi:
 
 \begin{itemize}
-\item możliwe reużycie kodu TOTP po 1. udanym zalogowanu. Poprawiono aplikację sprawdzająć czy dany kod nie został użyty. 
+\item możliwe reużycie kodu TOTP po 1. udanym zalogowanu. Poprawiono aplikację sprawdzając czy dany kod nie został użyty. 
 \item znaleziono też potencjalne podatność związane z Race Condition. Wprowadzono izolację wątków i wartości atomowe w newralgicznych miejscach
 \end{itemize}
 
@@ -1600,6 +1593,40 @@ Zgłoszenia i podjęte decyzje:
 \endlastfoot
 pip-audit & PYSEC-2026-2275 (CVE-2026-25645, GHSA-gc5v-m9x4-r6x2) & biblioteka \code{requests} 2.32.5 (\code{requirements.\allowbreak{}txt}, l.~12 oraz zdublowany wpis \code{requests>=2.32} w l.~18) & \code{requests.\allowbreak{}utils.\allowbreak{}extract\_\allowbreak{}zipped\_\allowbreak{}paths()} rozpakowuje pliki do katalogu tymczasowego pod przewidywalną nazwą i używa istniejącego pliku bez sprawdzenia. Lokalny atakujący z prawem zapisu do katalogu tymczasowego może podstawić złośliwy plik, który zostanie wczytany zamiast właściwego. Aplikacja nie wywołuje tej funkcji bezpośrednio (używa \code{requests.\allowbreak{}get} w \code{app/\allowbreak{}database.\allowbreak{}py}), więc ryzyko praktyczne jest niskie. & Aktualizacja biblioteki do \code{requests==2.34.2} (poprawka od 2.33.0). Usunięto zdublowany wpis, przez który pip-audit zgłaszał problem dwukrotnie. & Ponowny \code{pip\_audit -r requirements.txt} oraz skan \code{.venv}: \code{No known vulnerabilities found}; \code{pip show requests} — 2.34.2; testy (\code{test.ps1}) przechodzą. \\
 npm audit & — & \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbreak{}json} & Brak zgłoszeń (\code{found 0 vulnerabilities}) w zależnościach produkcyjnych (\code{react}, \code{react-\allowbreak{}dom}, \code{react-\allowbreak{}router-\allowbreak{}dom}, \code{axios}, \code{qrcode.\allowbreak{}react}) i deweloperskich (\code{vite}, \code{typescript}, \code{eslint}). & Brak działań. & \code{npm audit} oraz \code{npm audit --omit=dev}: \code{found 0 vulnerabilities}. \\
+\end{longtable}}
+
+\subsection{Wnioski z testów}\label{sec:conclusions}
+
+\begin{itemize}
+\item \textbf{Kontrola dostępu działa w sprawdzonych scenariuszach.} Klient nie odczytał ani nie zmienił cudzego zgłoszenia i profilu, nie uzyskał roli technika przez dodatkowe pola żądania ani przez sfałszowany token JWT.
+\item \textbf{Dane wejściowe nie doprowadziły do wstrzyknięcia kodu.} Ładunki SQL injection nie ominęły logowania i zostały zapisane jako zwykły tekst. Ochronę przed XSS zapewniają odpowiedzi w formacie JSON, escapowanie w React i nagłówek \code{nosniff}.
+\item \textbf{Testy podatności wykryły błąd, którego nie zgłosiły lintery ani SCA} — brak nagłówka \code{X-Content-Type-Options: nosniff}. Różne metody testowania uzupełniają się i żadna z nich osobno nie wystarcza.
+\item \textbf{Większość zgłoszeń Bandita to fałszywe alarmy}, które wymagały ręcznej oceny. Istotne były podatna wersja biblioteki \code{requests} i nieprawidłowa sekwencja ucieczki w migracji.
+\item \textbf{Testy manualne} ujawniły problemy logiki, których narzędzia automatyczne nie zgłosiły: możliwość ponownego użycia kodu TOTP, ryzyko race condition oraz braki w logowaniu Google (PKCE, powiązanie \code{state} z przeglądarką).
+\end{itemize}
+
+\subsection{Podsumowanie zbiorcze}
+
+{\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.22\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.38\linewidth-2\tabcolsep\relax}}
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Wynik} & \textbf{Stan po poprawkach} \\
+\midrule
+\endfirsthead
+\toprule
+\rowcolor{black!14}\textbf{Obszar} & \textbf{Wynik} & \textbf{Stan po poprawkach} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\bottomrule
+\endlastfoot
+Testy automatyczne & 50 testów: 4 jednostkowe, 21 integracyjnych z mockiem, 25 z PostgreSQL & 50/50 przechodzi \\
+Testy podatności & 15 testów; wykryty brak nagłówka \code{nosniff} & Poprawione \\
+Bandit (backend) & 5 zgłoszeń (fałszywe alarmy) i 1 ostrzeżenie parsera & Alarmy uzasadnione i oznaczone \code{nosec}, ostrzeżenie poprawione \\
+ESLint (frontend) & 0 zgłoszeń & Bez zmian \\
+pip-audit (backend) & 1 podatność (\code{requests} 2.32.5) & 0 podatności po aktualizacji \\
+npm audit (frontend) & 0 podatności & Bez zmian \\
 \end{longtable}}
 
 \end{document}
