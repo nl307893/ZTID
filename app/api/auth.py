@@ -766,7 +766,6 @@ def login_webauthn_verify() -> ResponseReturnValue:
 
 @auth_bp.get("/google/start")
 def google_start():
-    from flask import current_app
 
     client_id = current_app.config["GOOGLE_CLIENT_ID"]
     client_secret = current_app.config["GOOGLE_CLIENT_SECRET"]
