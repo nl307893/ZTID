@@ -1340,19 +1340,19 @@ Więcej szczegółów żądań, odpowiedzi i uruchamiania znajdują się w głó
 
 \section{Testy aplikacji}
 
-Aplikację przetestowano automatycznie (testy w katalogu \code{tests}) oraz ręcznie. Testy automatyczne napisano w bibliotece \code{unittest} i uruchamia je skrypt \code{test.\allowbreak{}ps1}: tworzy tymczasowy kontener PostgreSQL~17 w Dockerze, ustawia zmienną \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL}, wykonuje \code{python -m unittest discover -s tests -p \textquotedbl{}test\_*.py\textquotedbl{} -v}, a na końcu usuwa kontener. Testy wymagające bazy danych są pomijane, jeżeli zmienna \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL} nie jest ustawiona.
+Aplikację przetestowano automatycznie (katalog \code{tests}) oraz ręcznie. Testy automatyczne napisano w bibliotece \code{unittest} i uruchamia je skrypt \code{test.\allowbreak{}ps1}: tworzy tymczasowy kontener PostgreSQL~17 w Dockerze, ustawia zmienną \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL}, wykonuje \code{python -m unittest discover -s tests -p \textquotedbl{}test\_*.py\textquotedbl{} -v}, a na końcu usuwa kontener. Testy wymagające bazy danych są pomijane, jeżeli zmienna \code{TEST\_\allowbreak{}DATABASE\_\allowbreak{}URL} nie jest ustawiona.
 
 \subsection{Testy automatyczne — podsumowanie}
 
-W 10 plikach znajduje się \textbf{50 testów}, które przechodzą w całości (\code{Ran 50 tests \ldots{} OK}, około 21~s). Trzy z nich wykonują dodatkowo w pętli \code{subTest} łącznie 19 przypadków z różnymi ładunkami ataków. Podział według rodzaju:
+W 10 plikach znajduje się \textbf{50 testów}, które nie pokazują problemów. Trzy z nich wykonują dodatkowo w pętli \code{subTest} łącznie 19 przypadków z różnymi danymi (payloads). Testy zostały podzielone według rodzaju:
 
 \begin{itemize}
-\item \textbf{J — jednostkowe (4)}: testują pojedyncze funkcje (haszowanie i polityka haseł) bez aplikacji Flask i bez bazy danych.
-\item \textbf{IM — integracyjne API z zamockowaną bazą (21)}: wysyłają prawdziwe żądania HTTP przez klienta testowego Flaska, a warstwę bazy zastępują obiektem \code{Mock}. Sprawdzają routing, dekoratory autoryzacji, walidację, limity i nagłówki.
-\item \textbf{IB — integracyjne z prawdziwą bazą PostgreSQL (25)}: przechodzą całą ścieżkę: HTTP, logikę, SQLAlchemy, migracje Alembic i ograniczenia bazy danych.
+\item \textbf{J - jednostkowe (4)}: testują pojedyncze funkcje (haszowanie i polityka haseł) bez aplikacji Flask i bez bazy danych.
+\item \textbf{IM - integracyjne API z zamockowaną bazą (21)}: wysyłają prawdziwe żądania HTTP przez klienta testowego Flaska, a warstwę bazy zastępują obiektem \code{Mock}. Sprawdzają routing, dekoratory autoryzacji, walidację, limity i nagłówki.
+\item \textbf{IB - integracyjne z prawdziwą bazą PostgreSQL (25)}: przechodzą całą ścieżkę: HTTP, logikę, SQLAlchemy, migracje Alembic i ograniczenia bazy danych.
 \end{itemize}
 
-Spośród 50 testów 15 (plik \code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.\allowbreak{}py}) dodano specjalnie do sprawdzania typowych podatności aplikacji webowych (sekcja~\ref{sec:vuln-tests}). Frontend nie ma testów automatycznych; jego odporność na XSS sprawdzono linterem ESLint (sekcja~\ref{sec:sast}) i testami ręcznymi.
+Spośród 50 testów 15 (plik \code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.\allowbreak{}py}) sprawdza typowe podatności aplikacji webowych. Frontend nie ma testów automatycznych, a jego odporność na XSS sprawdzono linterem ESLint i testami ręcznymi.
 
 {\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.36\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.08\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.46\linewidth-2\tabcolsep\relax}}
@@ -1379,21 +1379,21 @@ Spośród 50 testów 15 (plik \code{test\_\allowbreak{}security\_\allowbreak{}vu
 \code{test\_\allowbreak{}tickets.py} & IB & 6 & Obsługa zgłoszeń \\
 \code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py} & IM & 8 & Podatności (bez bazy) \\
 \code{test\_\allowbreak{}security\_\allowbreak{}vulnerabilities.py} & IB & 7 & Podatności (PostgreSQL) \\
-\midrule \textbf{Razem} & & \textbf{50} & J: 4, IM: 21, IB: 25 \\
+\midrule \textbf{Testów łącznie} & & \textbf{50} & J: 4, IM: 21, IB: 25 \\
 \end{longtable}}
 
 \subsection{Opis poszczególnych testów}
 
-Kolumna \emph{Rodzaj} używa oznaczeń J, IM i IB z poprzedniej sekcji.
+Kolumna \emph{Rdz} - rodzaj testu, używa wcześniejszych oznaczeń J, IM i IB.
 
 {\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.05\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.37\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.07\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.51\linewidth-2\tabcolsep\relax}}
 \toprule
-\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rodzaj} & \textbf{Co sprawdza} \\
+\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rdz} & \textbf{Co sprawdza} \\
 \midrule
 \endfirsthead
 \toprule
-\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rodzaj} & \textbf{Co sprawdza} \\
+\rowcolor{black!14}\textbf{Nr} & \textbf{Test} & \textbf{Rdz} & \textbf{Co sprawdza} \\
 \midrule
 \endhead
 \bottomrule
@@ -1482,12 +1482,12 @@ Testy w \code{tests/\allowbreak{}test\_\allowbreak{}security\_\allowbreak{}vulne
 \bottomrule
 \endlastfoot
 SQL injection & A03 Injection & \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}bypass\_\allowbreak{}authentication}, \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}stored\_\allowbreak{}as\_\allowbreak{}plain\_\allowbreak{}text}, \code{test\_\allowbreak{}sql\_\allowbreak{}injection\_\allowbreak{}in\_\allowbreak{}url\_\allowbreak{}path\_\allowbreak{}never\_\allowbreak{}reaches\_\allowbreak{}database} & Zapytania przez SQLAlchemy z parametrami wiązanymi, konwerter \code{uuid} w trasach. Brak podatności. \\
-Stored XSS & A03 Injection & \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data}, \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} & API zwraca wyłącznie JSON, React escapuje tekst przy renderowaniu, ESLint blokuje \code{dangerouslySetInnerHTML}. Wykryto brak nagłówka \code{nosniff} — poprawiono. \\
+Stored XSS & A03 Injection & \code{test\_\allowbreak{}stored\_\allowbreak{}xss\_\allowbreak{}payload\_\allowbreak{}is\_\allowbreak{}returned\_\allowbreak{}only\_\allowbreak{}as\_\allowbreak{}json\_\allowbreak{}data}, \code{test\_\allowbreak{}responses\_\allowbreak{}forbid\_\allowbreak{}mime\_\allowbreak{}sniffing} & API zwraca wyłącznie JSON, React escapuje tekst przy renderowaniu, ESLint blokuje \code{dangerouslySetInnerHTML}. Wykryto brak nagłówka \code{nosniff}, o który uzupełniono. \\
 IDOR / Broken Access Control & A01 Broken Access Control & \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}modify\_\allowbreak{}or\_\allowbreak{}comment\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}ticket}, \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}read\_\allowbreak{}other\_\allowbreak{}users\_\allowbreak{}profile}, \code{test\_\allowbreak{}client\_\allowbreak{}sees\_\allowbreak{}only\_\allowbreak{}own\_\allowbreak{}tickets}, \code{test\_\allowbreak{}client\_\allowbreak{}cannot\_\allowbreak{}access\_\allowbreak{}technician\_\allowbreak{}ticket\_\allowbreak{}routes} & Każde zapytanie filtruje po \code{client\_id} z tokenu, role sprawdza \code{roles\_required}; odpowiedź 404 nie zdradza istnienia zasobu. Brak podatności. \\
 Mass assignment / eskalacja uprawnień & A01 Broken Access Control & \code{test\_\allowbreak{}mass\_\allowbreak{}assignment\_\allowbreak{}cannot\_\allowbreak{}escalate\_\allowbreak{}role\_\allowbreak{}or\_\allowbreak{}ticket\_\allowbreak{}fields} & Endpointy kopiują tylko jawnie dozwolone pola; rola przy rejestracji jest zawsze ustawiana na klienta. Brak podatności. \\
 Fałszowanie JWT & A02 Cryptographic Failures, A07 & \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}alg\_\allowbreak{}none\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}signed\_\allowbreak{}with\_\allowbreak{}other\_\allowbreak{}key\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}with\_\allowbreak{}tampered\_\allowbreak{}role\_\allowbreak{}claim\_\allowbreak{}is\_\allowbreak{}rejected}, \code{test\_\allowbreak{}jwt\_\allowbreak{}of\_\allowbreak{}other\_\allowbreak{}type\_\allowbreak{}or\_\allowbreak{}expired\_\allowbreak{}is\_\allowbreak{}rejected} & Dekodowanie z \code{algorithms=[HS256]}, weryfikacja podpisu, \code{exp} i \code{type}. Brak podatności. \\
 Brute force / password spraying & A07 Identification and Authentication Failures & \code{test\_\allowbreak{}failed\_\allowbreak{}login\_\allowbreak{}attempts\_\allowbreak{}are\_\allowbreak{}limited\_\allowbreak{}by\_\allowbreak{}account\_\allowbreak{}and\_\allowbreak{}ip}, \code{test\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}locks\_\allowbreak{}after\_\allowbreak{}five\_\allowbreak{}invalid\_\allowbreak{}codes}, \code{test\_\allowbreak{}locked\_\allowbreak{}mfa\_\allowbreak{}challenge\_\allowbreak{}returns\_\allowbreak{}423} & Limity na konto i adres IP, blokada wyzwania MFA po 5 próbach. Brak podatności. \\
-Enumeracja kont & A07 Identification and Authentication Failures & \code{test\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}reveal\_\allowbreak{}whether\_\allowbreak{}account\_\allowbreak{}exists} & Identyczny kod i treść odpowiedzi. Uwaga: czas odpowiedzi może się różnić (patrz niżej). \\
+Enumeracja kont & A07 Identification and Authentication Failures & \code{test\_\allowbreak{}login\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}reveal\_\allowbreak{}whether\_\allowbreak{}account\_\allowbreak{}exists} & Identyczny kod i treść odpowiedzi, jak wyżej \\
 CSRF i powtórzenie w OAuth & A01, A07 & \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}unknown\_\allowbreak{}state}, \code{test\_\allowbreak{}oauth\_\allowbreak{}callback\_\allowbreak{}rejects\_\allowbreak{}nonce\_\allowbreak{}mismatch}, \code{test\_\allowbreak{}oauth\_\allowbreak{}exchange\_\allowbreak{}code\_\allowbreak{}can\_\allowbreak{}only\_\allowbreak{}be\_\allowbreak{}used\_\allowbreak{}once} & \code{state} powiązany z ciasteczkiem, weryfikacja \code{nonce}, jednorazowe kody. Brak podatności. \\
 Błędna konfiguracja CORS & A05 Security Misconfiguration & \code{test\_\allowbreak{}cors\_\allowbreak{}does\_\allowbreak{}not\_\allowbreak{}allow\_\allowbreak{}untrusted\_\allowbreak{}origin} & Lista dozwolonych źródeł z \code{CORS\_ORIGINS}. Brak podatności. \\
 DoS przez duże żądania & A05 Security Misconfiguration & \code{test\_\allowbreak{}oversized\_\allowbreak{}request\_\allowbreak{}body\_\allowbreak{}is\_\allowbreak{}rejected} & \code{MAX\_CONTENT\_LENGTH} = 256~KiB. Brak podatności. \\
@@ -1495,22 +1495,22 @@ DoS przez duże żądania & A05 Security Misconfiguration & \code{test\_\allowbr
 
 \subsection{Testy manualne}
 
-W trakcie wdrożenia przeprowadzone zostały testy aplikacji. Sprawdzono poprawność logiki biznesowej (brak możliwość dodania nowych komentarzy do zarchizowanego ticketu itp.). Sprawdzono działanie logowania rejestracji MFA itd.
+W trakcie prac nad aplikacją przeprowadzono testy manualne, podczas których zweryfikowano poprawność logiki biznesowej (m.in. brak możliwości dodawania nowych komentarzy do zarchiwizowanego zgłoszenia) oraz działanie rejestracji, logowania, mechanizmów MFA i obsługi zgłoszeń.
 
-Frontend sprawdzono pod względem podstawowych XSS i ich sanityzacji (np. wstrzygnięcie w pole zgłoszenia \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}) oraz podatności typu BAC (Broken Access Control), głównie problemem IDOR (Insecure Direct Obejct Reference) 
+Frontend sprawdzono pod kątem podstawowych ataków XSS i obsługi danych wejściowych (np. próba wstrzyknięcia w pole zgłoszenia ładunku \code{\textless{}script\textgreater{}alert(\allowbreak{}\textquotesingle{}XSS-\allowbreak{}Test\textquotesingle{})\textless{}/\allowbreak{}script\textgreater{}}), a także podatności z grupy BAC (\emph{Broken Access Control}), ze szczególnym uwzględnieniem IDOR (\emph{Insecure Direct Object Reference}).
 
-Podczas testowania MFA zlokalizowano podatnośi:
+Podczas testowania mechanizmów MFA zidentyfikowano i usunięto następujące podatności:
 
 \begin{itemize}
-\item możliwe reużycie kodu TOTP po 1. udanym zalogowanu. Poprawiono aplikację sprawdzając czy dany kod nie został użyty. 
-\item znaleziono też potencjalne podatność związane z Race Condition. Wprowadzono izolację wątków i wartości atomowe w newralgicznych miejscach
+\item Możliwość ponownego użycia tego samego kodu TOTP po pierwszym udanym zalogowaniu. Aplikację poprawiono, wprowadzając weryfikację i zapis ostatnio użytego kroku czasowego.
+\item Potencjalne podatności typu \emph{race condition} przy równoległych żądaniach. W newralgicznych miejscach zastosowano operacje atomowe oraz izolację dostępu do danych.
 \end{itemize}
 
-Podczas testowania logowania konta Google znaleziono:
+Podczas testowania logowania przez konto Google wykryto i naprawiono następujące nieprawidłowości:
 
 \begin{itemize}
-\item przepływ nie używał PKCE (Proof Key for Code Exchange), dodano code\_challenge 
-\item state nie był zapisywany po stronie serwera i nie był powiązany z sesją przeglądarki. Potencjalne CSRF (Cross-Site Request Forgery). Powiązano state z ciasteczkiem ‘HTTpOnly’
+\item Przepływ OAuth nie wykorzystywał mechanizmu PKCE (\emph{Proof Key for Code Exchange}) - dodano obsługę parametru \code{code\_\allowbreak{}challenge}.
+\item Parametr \code{state} nie był zapisywany po stronie serwera ani powiązany z sesją przeglądarki, co stwarzało ryzyko ataku CSRF (\emph{Cross-Site Request Forgery}) - wprowadzono zapis \code{state} po stronie serwera oraz powiązano go z ciasteczkiem \code{HttpOnly}.
 \end{itemize}
 
 \subsection{Statyczna analiza bezpieczeństwa (linter)}\label{sec:sast}
@@ -1522,7 +1522,7 @@ Kod backendu i frontendu przeanalizowano linterami bezpieczeństwa (SAST):
 \item \textbf{ESLint 9} z wtyczkami \code{eslint-\allowbreak{}plugin-\allowbreak{}security}, \code{eslint-\allowbreak{}plugin-\allowbreak{}no-\allowbreak{}unsanitized} oraz regułami \code{react/\allowbreak{}no-\allowbreak{}danger}, \code{react/\allowbreak{}jsx-\allowbreak{}no-\allowbreak{}script-\allowbreak{}url}, \code{react/\allowbreak{}jsx-\allowbreak{}no-\allowbreak{}target-\allowbreak{}blank}, \code{no-\allowbreak{}eval}, \code{no-\allowbreak{}implied-\allowbreak{}eval}, \code{no-\allowbreak{}new-\allowbreak{}func} (konfiguracja \code{frontend/\allowbreak{}eslint.\allowbreak{}config.\allowbreak{}js}, 27 plików \code{.ts}/\code{.tsx}):\\ \code{npm run lint:security}
 \end{itemize}
 
-ESLint nie zgłosił żadnego problemu (frontend nie używa \code{dangerouslySetInnerHTML}, \code{eval}, \code{innerHTML} ani linków \code{javascript:}). Wszystkie zgłoszenia dotyczyły backendu i zebrano je w tabeli poniżej. Numery linii odpowiadają kodowi w chwili skanowania.
+ESLint nie zgłosił żadnego problemu (frontend jest oparty na React i nie używa \code{dangerouslySetInnerHTML}, \code{eval}, \code{innerHTML} ani linków \code{javascript}). Wszystkie zgłoszenia dotyczyły backendu i zebrano je w tabeli poniżej. Numery linii odpowiadają kodowi w chwili skanowania.
 
 {\footnotesize\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.09\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.16\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.23\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.21\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.19\linewidth-2\tabcolsep\relax}}
@@ -1539,11 +1539,11 @@ ESLint nie zgłosił żadnego problemu (frontend nie używa \code{dangerouslySet
 \bottomrule
 \endlastfoot
 Bandit & B404 (CWE-78) & \code{run.\allowbreak{}py}, l.~1 & Import modułu \code{subprocess} — możliwe wstrzyknięcie poleceń systemowych, jeśli argumenty pochodzą od użytkownika. & Uzasadniony fałszywy alarm: lokalny skrypt startowy, uruchamia wyłącznie stałe listy argumentów bez powłoki. Oznaczono \code{\# nosec B404}. & Ponowny \code{bandit -r app db run.py}: \code{No issues identified}, zgłoszenie widoczne w liczniku wyłączonych przez \code{\#nosec}. \\
-Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~26 & Wywołanie \code{subprocess.\allowbreak{}check\_\allowbreak{}call} bez \code{shell=True} — narzędzie przypomina o sprawdzeniu, czy argumenty nie pochodzą z niezaufanego źródła. & Uzasadniony fałszywy alarm: argumenty to ścieżka do Pythona z \code{.venv} i stała lista (\code{pip install -r requirements.txt}), brak danych od użytkownika. Oznaczono \code{\# nosec B603}. & Jak wyżej — Bandit nie zgłasza problemu. \\
+Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~26 & Wywołanie \code{subprocess.\allowbreak{}check\_\allowbreak{}call} bez \code{shell=True} — narzędzie przypomina o sprawdzeniu, czy argumenty nie pochodzą z niezaufanego źródła. & Uzasadniony fałszywy alarm: argumenty to ścieżka do Pythona z \code{.venv} i stała lista (\code{pip install -r requirements.txt}), brak danych od użytkownika. Oznaczono \code{\# nosec B603}. & Jak wyżej, Bandit nie zgłasza problemu. \\
 Bandit & B603 (CWE-78) & \code{run.\allowbreak{}py}, l.~40 & Jak wyżej — wywołanie \code{flask --app app run}. & Uzasadniony fałszywy alarm (stałe argumenty, bez powłoki). Oznaczono \code{\# nosec B603}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~988 & Możliwe hasło zapisane na stałe w argumencie funkcji (\code{token\_type=\textquotedbl{}Bearer\textquotedbl{}}). & Uzasadniony fałszywy alarm: \code{Bearer} to typ tokenu OAuth~2.0 (RFC~6750) zwracany przy odświeżaniu tokenów, a nie sekret. Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
 Bandit & B106 (CWE-259) & \code{app/\allowbreak{}api/\allowbreak{}auth.\allowbreak{}py}, l.~1564 & Jak wyżej — odpowiedź po udanym logowaniu. & Uzasadniony fałszywy alarm (typ tokenu, nie hasło). Oznaczono \code{\# nosec B106}. & Jak wyżej. \\
-Bandit (ostrzeżenie parsera) & \code{SyntaxWarning}: invalid escape sequence \code{\textquotedbl{}\textbackslash{}.\textquotedbl{}} & \code{db/\allowbreak{}migrations/\allowbreak{}versions/\allowbreak{}20261111\_\allowbreak{}0001\_\allowbreak{}create\_\allowbreak{}schema.\allowbreak{}py}, l.~34 & Nieprawidłowa sekwencja ucieczki w wyrażeniu regularnym ograniczenia \code{users\_\allowbreak{}email\_\allowbreak{}format\_\allowbreak{}check}. Kolejne wersje Pythona zamienią ostrzeżenie na błąd składni — migracja przestałaby się ładować, a ograniczenie poprawności adresu e-mail nie zostałoby utworzone. & Poprawka w kodzie: \code{\textbackslash{}.} zamieniono na \code{\textbackslash{}\textbackslash{}.} — wynikowe SQL jest identyczne. & Bandit nie wyświetla ostrzeżenia; \code{python -W error::SyntaxWarning} parsuje plik bez błędu; testy na PostgreSQL (w tym migracje) przechodzą (wówczas 35/35, obecnie 50/50). \\
+Bandit (ostrzeżenie parsera) & \code{SyntaxWarning}: invalid escape sequence \code{\textquotedbl{}\textbackslash{}.\textquotedbl{}} & \code{db/\allowbreak{}migrations/\allowbreak{}versions/\allowbreak{}20261111\_\allowbreak{}0001\_\allowbreak{}create\_\allowbreak{}schema.\allowbreak{}py}, l.~34 & Nieprawidłowa sekwencja ucieczki w wyrażeniu regularnym ograniczenia \code{users\_\allowbreak{}email\_\allowbreak{}format\_\allowbreak{}check}. Kolejne wersje Pythona zamienią ostrzeżenie na błąd składni & Poprawka w kodzie: \code{\textbackslash{}.} zamieniono na \code{\textbackslash{}\textbackslash{}.}  & Bandit nie wyświetla ostrzeżenia \\
 \end{longtable}}
 
 \subsection{Analiza składu oprogramowania (SCA)}\label{sec:sca}
@@ -1591,7 +1591,7 @@ Zgłoszenia i podjęte decyzje:
 \endfoot
 \bottomrule
 \endlastfoot
-pip-audit & PYSEC-2026-2275 (CVE-2026-25645, GHSA-gc5v-m9x4-r6x2) & biblioteka \code{requests} 2.32.5 (\code{requirements.\allowbreak{}txt}, l.~12 oraz zdublowany wpis \code{requests>=2.32} w l.~18) & \code{requests.\allowbreak{}utils.\allowbreak{}extract\_\allowbreak{}zipped\_\allowbreak{}paths()} rozpakowuje pliki do katalogu tymczasowego pod przewidywalną nazwą i używa istniejącego pliku bez sprawdzenia. Lokalny atakujący z prawem zapisu do katalogu tymczasowego może podstawić złośliwy plik, który zostanie wczytany zamiast właściwego. Aplikacja nie wywołuje tej funkcji bezpośrednio (używa \code{requests.\allowbreak{}get} w \code{app/\allowbreak{}database.\allowbreak{}py}), więc ryzyko praktyczne jest niskie. & Aktualizacja biblioteki do \code{requests==2.34.2} (poprawka od 2.33.0). Usunięto zdublowany wpis, przez który pip-audit zgłaszał problem dwukrotnie. & Ponowny \code{pip\_audit -r requirements.txt} oraz skan \code{.venv}: \code{No known vulnerabilities found}; \code{pip show requests} — 2.34.2; testy (\code{test.ps1}) przechodzą. \\
+pip-audit & PYSEC-2026-2275 (CVE-2026-25645, GHSA-gc5v-m9x4-r6x2) & biblioteka \code{requests} 2.32.5 (\code{requirements.\allowbreak{}txt}, l.~12 oraz zdublowany wpis \code{requests>=2.32} w l.~18) & Aplikacja nie wywołuje podatnej funkcji bezpośrednio (używa \code{requests.\allowbreak{}get} w \code{app/\allowbreak{}database.\allowbreak{}py}), ryzyko oceniono na niskie. & Aktualizacja biblioteki do \code{requests==2.34.2} (poprawka od 2.33.0). Usunięto zdublowany wpis, przez który pip-audit zgłaszał problem dwukrotnie. & Ponowny \code{pip\_audit -r requirements.txt} oraz skan \code{.venv}: \code{No known vulnerabilities found}; \code{pip show requests} — 2.34.2; testy (\code{test.ps1}) przechodzą. \\
 npm audit & — & \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbreak{}json} & Brak zgłoszeń (\code{found 0 vulnerabilities}) w zależnościach produkcyjnych (\code{react}, \code{react-\allowbreak{}dom}, \code{react-\allowbreak{}router-\allowbreak{}dom}, \code{axios}, \code{qrcode.\allowbreak{}react}) i deweloperskich (\code{vite}, \code{typescript}, \code{eslint}). & Brak działań. & \code{npm audit} oraz \code{npm audit --omit=dev}: \code{found 0 vulnerabilities}. \\
 \end{longtable}}
 
@@ -1600,12 +1600,10 @@ npm audit & — & \code{frontend/\allowbreak{}package-\allowbreak{}lock.\allowbr
 \begin{itemize}
 \item \textbf{Kontrola dostępu działa w sprawdzonych scenariuszach.} Klient nie odczytał ani nie zmienił cudzego zgłoszenia i profilu, nie uzyskał roli technika przez dodatkowe pola żądania ani przez sfałszowany token JWT.
 \item \textbf{Dane wejściowe nie doprowadziły do wstrzyknięcia kodu.} Ładunki SQL injection nie ominęły logowania i zostały zapisane jako zwykły tekst. Ochronę przed XSS zapewniają odpowiedzi w formacie JSON, escapowanie w React i nagłówek \code{nosniff}.
-\item \textbf{Testy podatności wykryły błąd, którego nie zgłosiły lintery ani SCA} — brak nagłówka \code{X-Content-Type-Options: nosniff}. Różne metody testowania uzupełniają się i żadna z nich osobno nie wystarcza.
-\item \textbf{Większość zgłoszeń Bandita to fałszywe alarmy}, które wymagały ręcznej oceny. Istotne były podatna wersja biblioteki \code{requests} i nieprawidłowa sekwencja ucieczki w migracji.
-\item \textbf{Testy manualne} ujawniły problemy logiki, których narzędzia automatyczne nie zgłosiły: możliwość ponownego użycia kodu TOTP, ryzyko race condition oraz braki w logowaniu Google (PKCE, powiązanie \code{state} z przeglądarką).
+\item \textbf{Testy manualne} ujawniły problemy logiki, których narzędzia automatyczne nie zgłosiły: możliwość ponownego użycia kodu TOTP, ryzyko race condition oraz braki w logowaniu Google (PKCE, powiązanie \code{state} z przeglądarką). Problemy, które są ciężkie do wykrycia automatycznie, zostały poprawione.
 \end{itemize}
 
-\subsection{Podsumowanie zbiorcze}
+\subsection{Podsumowanie wyników testów}
 
 {\small\renewcommand{\arraystretch}{1.18}\rowcolors{2}{white}{black!4}
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr 0.22\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr 0.38\linewidth-2\tabcolsep\relax}}
@@ -1628,5 +1626,61 @@ ESLint (frontend) & 0 zgłoszeń & Bez zmian \\
 pip-audit (backend) & 1 podatność (\code{requests} 2.32.5) & 0 podatności po aktualizacji \\
 npm audit (frontend) & 0 podatności & Bez zmian \\
 \end{longtable}}
+
+\section{Podsumowanie}
+
+W ramach projektu stworzono aplikację webową pod tytułem \emph{Service Desk} (z nazwą roboczą ZTID), 
+której celem jest umożliwienie szybkiego i uporządkowanego kontaktu pomiędzy klientem zgłaszającym awarię 
+lub usterkę a technikiem odpowiedzialnym za jej obsługę. 
+System oferuje pełny cykl życia zgłoszenia: 
+zalogowany klient (\code{client}) może tworzyć nowe zgłoszenia, przeglądać wyłącznie własne zgłoszenia, 
+dodawać komentarze do otwartych przez siebie zgłoszeń oraz edytować lub usuwać zgłoszenia pozostające w statusie 
+\code{new} bez przypisanego technika. Z kolei technik (\code{technician}) ma możliwość przeglądania zgłoszeń, 
+przypisywania ich do siebie (co automatycznie zmienia status na \code{instatus}), modyfikowania kategorii,
+ priorytetu oraz statusu (\code{new}, \code{instatus}, \code{resolved}, \code{cancelled}, \code{archived}), 
+ prowadzenia komunikacji w komentarzach, a także śledzenia historii zmian statusu zapisywanej w bazie danych.
+
+Jak większość aplikacji webowych, system został zbudowany w architekturze klient-serwer. 
+Warstwę backendową zaimplementowano w języku Python z wykorzystaniem frameworka Flask (REST API), 
+biblioteki SQLAlchemy jako warstwy dostępu do danych oraz 
+narzędzia Alembic do zarządzania migracjami schematu do bazy danych. 
+Warstwa frontendowa powstała w React w TypeScript, 
+budowana za pomocą Vite i komunikująca się z backendem przez klienta HTTP Axios. 
+Dane są przechowywane w relacyjnej bazie danych PostgreSQL, w której zaprojektowano 
+schemat z tabelami dla użytkowników, zgłoszeń, komentarzy, historii statusów oraz sesji i wyzwań MFA.
+
+Szczególny nacisk (zgodnie z założeniami projektowymi) położono na bezpieczeństwo i nowoczesne standardy uwierzytelniania.
+Aplikacja umożliwia rejestrację i logowanie hasłem (haszowanym algorytmem Argon2id oraz polityką długości zależną od posiadania MFA), 
+logowanie bezhasłowe za pomocą wykrywalnych poświadczeń \emph{passkey}, 
+a także federację tożsamości przez Google OAuth 2.0 / OpenID Connect dla kont klientów 
+(z ochroną przez parametry \code{state}, \code{nonce}, PKCE oraz jednorazowy kod wymiany). 
+Użytkownicy mogą ponadto zabezpieczyć konto opcjonalnym uwierzytelnianiem wieloskładnikowym (MFA) w postaci kodów TOTP 
+(RFC 6238, z sekretem szyfrowanym kluczem Fernet i ochroną przed ponownym użyciem kodu) 
+lub sprzętowych kluczy bezpieczeństwa WebAuthn / FIDO2, otrzymując przy aktywacji jednorazowe kody odzyskiwania. 
+Sesje oparto na krótkotrwałych tokenach JWT (HS256) przesyłanych w nagłówku \code{Authorization:\allowbreak{} Bearer} 
+oraz tokenach odświeżania przechowywanych w bazie w postaci skrótów SHA-256 i podlegających rotacji.
+
+W celu ochrony przed typowymi atakami wdrożono kontrolę dostępu opartą na rolach (RBAC),
+ograniczanie liczby żądań i prób logowania (\code{Flask-\allowbreak{}Limiter}) per adres IP i per konto,
+ blokadę wyzwania MFA po pięciu nieudanych próbach, atomowe zużywanie wyzwań w bazie danych, limit rozmiaru żądania
+  (\code{MAX\_\allowbreak{}CONTENT\_\allowbreak{}LENGTH} = 256~KiB), politykę CORS oraz 
+  nagłówek \code{X-\allowbreak{}Content-\allowbreak{}Type-\allowbreak{}Options:\allowbreak{} nosniff}.
+   Poprawność działania i odporność systemu potwierdzono za pomocą 50 testów automatycznych 
+   (jednostkowych, integracyjnych z zamockowaną bazą oraz integracyjnych z bazą PostgreSQL, 
+   w tym 15 testów podatności z listy OWASP Top 10), testów manualnych, analizy statycznej kodu (Bandit, ESLint) 
+   oraz analizy zależności (pip-audit, npm audit). 
+
+
+
+Wieloskładnikowe uwierzytelnianie, passkeys, OIDC, atomowe zużywanie wyzwań i rotacja tokenów
+pozwoliła zbudować system odporny na najczęstsze klasy podatności z listy OWASP Top 10.
+Jednocześnie w dokumentacji zidentyfikowano świadome ograniczenia i wymagania przed wdrożeniem produkcyjnym:
+
+\begin{itemize}
+\item \textbf{Ograniczenia projektowe:} przechowywanie tokenów sesji w \code{localStorage} po stronie przeglądarki (wymaga minimalizacji ryzyka XSS
+\item \textbf{Ograniczenia funkcjonalne:} brak możliwości zmiany hasła ani adresu e-mail, brak możliwości resetu konta przez administratora (wymaga kontaktu z właścicielem systemu), brak możliwości zmiany roli użytkownika (tylko klient lub technik), brak możliwości przypisania zgłoszenia do innego technika, brak możliwości edycji komentarzy, brak powiadomień e-mail o zmianach statusu zgłoszenia.
+\item \textbf{Ryzyko bezpieczeństwa:} Wprowadzenie TOTP nie wymaga podania hasła, jest to spowodowane świadomą decyzją umożliwienia włączenia tej opcji MFA dla konta klienta stworzonego przez federację Google OAuth, które nie posiada hasła. W produkcyjnym wdrożeniu rekomenduje się dodanie dodatkowego czynnika przed włączeniem TOTP, np. wysłaniem kodu weryfikacyjnego na adres e-mail lub numer telefonu powiązany z kontem. 
+\item \textbf{Wymagania wdrożeniowe:} ustawienie unikalnych sekretów (\code{SECRET\_\allowbreak{}KEY}, \code{TOTP\_\allowbreak{}ENCRYPTION\_\allowbreak{}KEY}) oraz parametrów środowiska (\code{DATABASE\_\allowbreak{}URL}, \code{DOMAIN}, \code{FRONTEND\_\allowbreak{}URL}, \code{CORS\_\allowbreak{}ORIGINS}), uruchomienie terminacji TLS (HTTPS na reverse proxy, niezbędne dla WebAuthn i bezpiecznego przesyłania tokenów Bearer), konfiguracja współdzielonego magazynu limitów (\code{RATELIMIT\_\allowbreak{}STORAGE\_\allowbreak{}URI}) przy wielu instancjach oraz cykliczne uruchamianie \code{flask auth cleanup}.
+\end{itemize}
 
 \end{document}
